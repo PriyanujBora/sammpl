@@ -1,0 +1,2343 @@
+@keyframes l-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+/* ==========================================================================
+   samppl Landing — Modern Dark Studio (Luma-inspired, Signal Vermilion)
+   Strictly scoped to .gate / .landing so the app remains 100% untouched.
+   Typography: Allo & Allo Friendly ONLY. Zero purple anywhere.
+   ========================================================================== */
+
+.gate {
+  --l-bg: #070709;
+  --l-bg-2: #0D0D11;
+  --l-surface: #121217;
+  --l-surface-2: #18181F;
+  --l-surface-3: #22222B;
+  --l-line: rgba(255, 255, 255, 0.08);
+  --l-line-2: rgba(255, 255, 255, 0.14);
+
+  --l-ink: #F5F4F0;
+  --l-ink-2: #B6B4AC;
+  --l-ink-3: #7E7C76;
+  --l-ink-4: #4E4D49;
+
+  --l-accent: #4A35FF;
+  --l-accent-ink: #FFFFFF;            /* text on an accent fill */
+  --l-accent-2: color-mix(in srgb, var(--l-accent) 72%, #fff);
+  --l-accent-3: color-mix(in srgb, var(--l-accent) 50%, #fff);
+  --l-accent-soft: color-mix(in srgb, var(--l-accent) 14%, transparent);
+  --l-accent-glow: color-mix(in srgb, var(--l-accent) 36%, transparent);
+
+  /* Outlined accent text (hero word, closing words, footer wordmark) */
+  --l-outline: var(--l-accent);
+  --l-outline-w: 4px;
+  --l-outline-shadow: color-mix(in srgb, var(--l-accent) 28%, transparent);
+
+  /* Hero + closing accent words: orange letters with a white outline */
+  --l-word-fill: var(--l-accent);
+  --l-word-stroke: #F5F4F0;
+  --l-word-shadow: rgba(245, 244, 240, 0.14);
+
+  --l-font-display: "Allo", sans-serif;
+  --l-font-body: "Allo Friendly", "Allo", sans-serif;
+
+  background: var(--l-bg);
+  color: var(--l-ink);
+  font-family: var(--l-font-body);
+  scroll-behavior: smooth;
+}
+
+.gate *,
+.gate button,
+.gate input,
+.gate kbd {
+  font-family: var(--l-font-body);
+}
+
+.gate .landing {
+  max-width: none;
+  padding: 0;
+  position: relative;
+}
+
+.l-wrap {
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 0 clamp(20px, 4vw, 40px);
+}
+
+/* --------------------------------------------------------------------------
+   Floating Glass Navigation (Luma-inspired)
+   -------------------------------------------------------------------------- */
+.l-nav-wrap {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  transition: background 0.3s var(--ease), border-color 0.3s var(--ease), backdrop-filter 0.3s var(--ease);
+  border-bottom: 1px solid transparent;
+}
+
+.l-nav-wrap.is-scrolled {
+  background: rgba(7, 7, 9, 0.72);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border-bottom-color: var(--l-line);
+}
+
+.gate .l-nav {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  height: 74px;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 0 clamp(20px, 4vw, 40px);
+}
+
+.l-nav-links {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+}
+
+.l-nav-links a {
+  padding: 6px 0;
+  color: var(--l-ink-2);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: color 0.18s var(--ease), background 0.18s var(--ease);
+}
+
+.l-nav-links a:hover { color: var(--l-ink); }
+
+.l-nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.l-btn-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--l-ink);
+  color: #070709;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  transition: transform 0.18s var(--ease), background 0.18s var(--ease), box-shadow 0.25s var(--ease);
+}
+
+.l-btn-nav:hover { background: #FFFFFF; }
+
+.l-btn-nav:active { transform: scale(0.97); }
+.l-btn-nav .arrow { transition: transform 0.2s var(--ease); }
+.l-btn-nav:hover .arrow { transform: translateX(3px); }
+
+/* --------------------------------------------------------------------------
+   Hero — Luma-style Asymmetric Editorial + Live Interactive Turntable
+   -------------------------------------------------------------------------- */
+.gate .l-hero {
+  position: relative;
+  z-index: 2;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: clamp(34px, 6.5vh, 72px) clamp(20px, 4vw, 40px) clamp(24px, 4vh, 44px);
+  padding-top: clamp(56px, 11vh, 120px);
+  text-align: center;
+}
+
+.l-hero-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 820px;
+  margin: 0 auto;
+  min-width: 0;
+}
+
+.gate .l-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0 0 20px;
+  color: var(--l-ink-3);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+}
+
+.gate .gate-title {
+  margin: 0 0 20px;
+  font-family: var(--l-font-display);
+  font-variation-settings: "wght" 660, "ROND" 20, "opsz" 72;
+  font-weight: 660;
+  font-size: clamp(46px, 6.2vw, 82px);
+  line-height: 0.96;
+  letter-spacing: -0.048em;
+  color: var(--l-ink);
+  text-wrap: balance;
+}
+
+.gate .hero-rot {
+  display: block;
+  min-height: 1.06em;
+}
+
+.gate .hero-word {
+  display: inline-block;
+  padding-bottom: 0.06em;
+  color: var(--l-word-fill);
+  -webkit-text-stroke: var(--l-outline-w) var(--l-word-stroke);
+  paint-order: stroke fill;
+  text-shadow: 0.045em 0.05em 0 var(--l-word-shadow);
+  transition: opacity 0.22s var(--ease), transform 0.22s var(--ease), filter 0.22s var(--ease);
+}
+
+.gate .hero-word.is-out {
+  opacity: 0;
+  transform: translateY(0.14em) scale(0.985);
+  filter: blur(5px);
+}
+
+.gate .gate-sub {
+  max-width: 520px;
+  margin: 0;
+  color: var(--l-ink-2);
+  font-size: clamp(16px, 1.45vw, 18.5px);
+  line-height: 1.56;
+  font-weight: 420;
+  text-wrap: pretty;
+}
+
+.gate .l-cta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  margin-top: 32px;
+}
+
+.l-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+}
+
+.gate .btn-vermilion {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 54px;
+  padding: 0 26px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--l-accent);
+  color: #FFFFFF;
+  font-family: var(--l-font-display);
+  font-variation-settings: "wght" 620, "ROND" 40, "opsz" 24;
+  font-size: 16px;
+  letter-spacing: -0.015em;
+  transition: transform 0.15s var(--ease), background 0.2s var(--ease);
+}
+
+.gate .btn-vermilion:hover { background: #5C48FF; }
+
+.gate .btn-vermilion:active { transform: scale(0.98); }
+
+.gate .btn-vermilion .ico {
+  width: 18px;
+  height: 18px;
+}
+
+.gate .l-cta-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 54px;
+  padding: 0 14px;
+  color: var(--l-ink-2);
+  font-size: 15px;
+  font-weight: 520;
+  text-decoration: none;
+  transition: background 0.2s var(--ease), transform 0.2s var(--ease), box-shadow 0.2s var(--ease);
+}
+
+.gate .l-cta-link:hover { color: var(--l-ink); }
+
+.gate .l-cta-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--l-ink-3);
+  font-size: 13px;
+  font-weight: 460;
+}
+
+/* --------------------------------------------------------------------------
+   Section Headers + Scroll Reveals
+   -------------------------------------------------------------------------- */
+.l-sec {
+  position: relative;
+  z-index: 2;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: clamp(64px, 10vh, 112px) clamp(20px, 4vw, 40px) 0;
+  scroll-margin-top: 86px;
+}
+
+.l-sec-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 28px;
+}
+
+.l-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  color: var(--l-accent-2);
+  font-family: var(--l-font-display);
+  font-variation-settings: "wght" 620, "ROND" 20, "opsz" 16;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.gate .l-h2 {
+  margin: 0;
+  font-family: var(--l-font-display);
+  font-variation-settings: "wght" 640, "ROND" 16, "opsz" 48;
+  font-weight: 640;
+  font-size: clamp(30px, 4.2vw, 48px);
+  line-height: 1.04;
+  letter-spacing: -0.04em;
+  color: var(--l-ink);
+  text-wrap: balance;
+}
+
+.l-sec-sub {
+  max-width: 380px;
+  margin: 0;
+  color: var(--l-ink-2);
+  font-size: 15.5px;
+  line-height: 1.5;
+}
+
+.js-reveal {
+  opacity: 0;
+  transform: translateY(22px);
+  transition: opacity 0.7s var(--ease), transform 0.7s var(--ease);
+}
+
+.js-reveal.is-in {
+  opacity: 1;
+  transform: none;
+}
+
+/* --------------------------------------------------------------------------
+   Live Playable Instrument Demo (#hear)
+   -------------------------------------------------------------------------- */
+.l-demo-shell {
+  position: relative;
+  padding: 10px;
+  border-radius: 30px;
+  background: var(--l-surface);
+  box-shadow: inset 0 0 0 1px var(--l-line);
+}
+
+.gate .demo-card {
+  container-type: inline-size;
+  padding: 22px;
+  border-radius: 22px;
+  background: var(--l-surface-2);
+}
+
+.gate .demo-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.gate .demo-thumb {
+  width: 60px;
+  height: 38px;
+  border-radius: 9px;
+  object-fit: cover;
+  filter: none;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.gate .demo-song b {
+  font-family: var(--l-font-display);
+  font-variation-settings: "wght" 620, "ROND" 10, "opsz" 20;
+  font-size: 16px;
+  color: var(--l-ink);
+  letter-spacing: -0.02em;
+}
+
+.gate .demo-song span {
+  color: var(--l-ink-3);
+  font-size: 13px;
+}
+
+.gate .demo-play {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  flex: none;
+  height: 42px;
+  margin-left: auto;
+  padding: 0 20px 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--l-accent);
+  color: #FFFFFF;
+  font-family: var(--l-font-display);
+  font-variation-settings: "wght" 620, "ROND" 30, "opsz" 20;
+  font-size: 14.5px;
+  transition: transform 0.15s var(--ease), background 0.18s var(--ease);
+}
+
+.gate .demo-play:hover { background: #5C48FF; }
+
+.gate .demo-play.is-playing {
+  background: var(--l-ink);
+  color: #070709;
+}
+
+.gate .demo-tl {
+  height: 36px;
+  margin-bottom: 18px;
+  border-radius: 12px;
+  background: #0B0B0F;
+  box-shadow: inset 0 0 0 1px var(--l-line);
+  opacity: 1;
+}
+
+.gate .demo-tl i {
+  top: 10px;
+  bottom: 10px;
+  width: 2.5px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.gate .demo-tl i.is-on {
+  top: 5px;
+  bottom: 5px;
+  background: var(--l-accent);
+}
+
+.gate .demo-key {
+  cursor: pointer;
+  border-radius: 10px;
+  background: #202027;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 2px 0 #09090C;
+}
+
+.gate .demo-key:hover { background: #26262E; }
+
+.gate .demo-key span {
+  font-family: var(--l-font-display);
+  font-variation-settings: "wght" 580, "ROND" 15, "opsz" 24;
+  color: var(--l-ink-3);
+}
+
+.gate .demo-key.is-on {
+  transform: translateY(2px);
+  background: var(--l-accent);
+  box-shadow: none;
+}
+
+.gate .demo-key.is-on span {
+  color: var(--l-accent-ink);
+}
+
+.demo-foot-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px 4px;
+}
+
+.gate .demo-cap {
+  margin: 0;
+  color: var(--l-ink-2);
+  font-size: 13.5px;
+  text-align: left;
+}
+
+/* --------------------------------------------------------------------------
+   Interactive Bento Grid (Spotlight Borders + Tactile Micro-Demos)
+   -------------------------------------------------------------------------- */
+.l-bento {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.b-card {
+  --mx: 50%;
+  --my: 0%;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 24px;
+  border-radius: 24px;
+  background: var(--l-surface);
+  box-shadow: inset 0 0 0 1px var(--l-line);
+  overflow: hidden;
+}
+
+.b-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+.b-card-top h3 {
+  margin: 0 0 6px;
+  font-family: var(--l-font-display);
+  font-variation-settings: "wght" 620, "ROND" 16, "opsz" 28;
+  font-size: 20px;
+  letter-spacing: -0.025em;
+  color: var(--l-ink);
+}
+
+.b-card-top p {
+  margin: 0;
+  color: var(--l-ink-2);
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+
+.b-span-5 { grid-column: span 5; }
+.b-span-4 { grid-column: span 4; }
+.b-span-3 { grid-column: span 3; }
+.b-span-6 { grid-column: span 6; }
+.b-span-7 { grid-column: span 7; }
+
+/* Tile 1: Any Song interactive track switcher */
+.gate .mini-songs {
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gate .mini-songs li {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.03);
+  box-shadow: inset 0 0 0 1px transparent;
+  cursor: pointer;
+  transition: background 0.2s var(--ease), box-shadow 0.2s var(--ease), transform 0.2s var(--ease);
+}
+
+.gate .mini-songs li:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.gate .mini-songs li.is-active {
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 1px var(--l-line-2);
+}
+
+.gate .mini-songs img {
+  width: 46px;
+  height: 32px;
+  border-radius: 7px;
+  object-fit: cover;
+  filter: none;
+}
+
+.gate .mini-songs b {
+  color: var(--l-ink);
+  font-size: 13.5px;
+  font-weight: 560;
+}
+
+.gate .mini-songs small {
+  color: var(--l-ink-3);
+  font-size: 12px;
+}
+
+.song-eq {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2.5px;
+  height: 14px;
+  opacity: 0.25;
+}
+
+.mini-songs li.is-active .song-eq {
+  opacity: 1;
+}
+
+.song-eq i {
+  width: 2.5px;
+  height: 5px;
+  border-radius: 2px;
+  background: var(--l-accent);
+}
+
+.mini-songs li.is-active .song-eq i:nth-child(1) { animation: eq-bounce 0.7s ease-in-out infinite; }
+.mini-songs li.is-active .song-eq i:nth-child(2) { animation: eq-bounce 0.7s ease-in-out 0.16s infinite; }
+.mini-songs li.is-active .song-eq i:nth-child(3) { animation: eq-bounce 0.7s ease-in-out 0.32s infinite; }
+
+@keyframes eq-bounce {
+  0%, 100% { height: 4px; }
+  50% { height: 14px; }
+}
+
+/* Tile 2: Interactive Hold-to-Play Key */
+.hold-stage {
+  margin-top: 22px;
+  padding: 16px;
+  border-radius: 16px;
+  background: #0B0B0F;
+  box-shadow: inset 0 0 0 1px var(--l-line);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.hold-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.hold-key-btn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 62px;
+  height: 54px;
+  border: 0;
+  border-radius: 14px;
+  background: #24242C;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 3px 0 #08080A;
+  color: var(--l-ink);
+  font-family: var(--l-font-display);
+  font-variation-settings: "wght" 700, "ROND" 20, "opsz" 28;
+  font-size: 20px;
+  cursor: pointer;
+  user-select: none;
+  transition: transform 0.08s var(--ease), background 0.12s, box-shadow 0.08s;
+}
+
+.hold-key-btn.is-held,
+.hold-key-btn:active {
+  transform: translateY(3px);
+  background: var(--l-accent);
+  color: var(--l-accent-ink);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--l-accent) 55%, #000);
+}
+
+.hold-meter {
+  position: relative;
+  flex: 1;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+
+.hold-meter-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--l-accent);
+}
+
+.hold-status {
+  display: flex;
+  justify-content: space-between;
+  color: var(--l-ink-3);
+  font-size: 12px;
+  font-feature-settings: "tnum" 1;
+}
+
+/* Tile 3: Interactive Shuffle Slices */
+.shuffle-stage {
+  margin-top: 22px;
+  padding: 16px;
+  border-radius: 16px;
+  background: #0B0B0F;
+  box-shadow: inset 0 0 0 1px var(--l-line);
+}
+
+.shuffle-rail {
+  position: relative;
+  height: 44px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+
+.shuffle-pin {
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.25);
+  transition: left 0.45s var(--spring), background 0.25s;
+}
+
+.shuffle-pin.is-lit { background: var(--l-accent); }
+
+.shuffle-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--l-ink);
+  font-size: 12.5px;
+  font-weight: 540;
+  transition: background 0.18s, transform 0.15s;
+}
+
+.shuffle-trigger:hover { background: rgba(255, 255, 255, 0.12); }
+
+.shuffle-trigger:active { transform: scale(0.95); }
+.shuffle-trigger .ico { width: 14px; height: 14px; }
+
+/* Tile 4: Interactive 12-Step Mini Sequencer */
+.seq-stage {
+  margin-top: 20px;
+  padding: 16px;
+  border-radius: 16px;
+  background: #0B0B0F;
+  box-shadow: inset 0 0 0 1px var(--l-line);
+}
+
+.seq-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.gate .rec-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--l-accent-soft);
+  color: var(--l-accent-2);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  font-feature-settings: "tnum" 1;
+}
+
+.gate .rec-chip i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--l-accent);
+  animation: l-pulse 1.2s ease-in-out infinite;
+}
+
+.seq-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.seq-step {
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+  transition: transform 0.12s var(--ease), background 0.15s, box-shadow 0.15s;
+}
+
+.seq-step:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.seq-step.is-on { background: var(--l-accent); box-shadow: none; }
+
+.seq-step.is-now {
+  transform: scaleY(1.16);
+  box-shadow: inset 0 0 0 1.5px #FFFFFF;
+}
+
+/* Tile 5: Share as Link */
+.gate .link-visual {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.gate .bubble {
+  padding: 8px 14px;
+  border-radius: 18px 18px 5px 18px;
+  background: var(--l-accent);
+  color: var(--l-accent-ink);
+  font-size: 13.5px;
+  font-weight: 520;
+}
+
+.gate .link-card {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  width: min(350px, 100%);
+  overflow: hidden;
+  border-radius: 16px 16px 5px 16px;
+  background: #1A1A22;
+  box-shadow: inset 0 0 0 1px var(--l-line-2);
+}
+
+.gate .link-card img {
+  width: 112px;
+  flex: none;
+  object-fit: cover;
+  filter: none;
+}
+
+.gate .link-meta {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 12px 14px;
+  min-width: 0;
+}
+
+.gate .link-host {
+  color: var(--l-ink-3);
+  font-size: 11.5px;
+  font-weight: 560;
+}
+
+.gate .link-meta b {
+  color: var(--l-ink);
+  font-size: 13.5px;
+  font-weight: 580;
+  line-height: 1.3;
+}
+
+/* --------------------------------------------------------------------------
+   Closing CTA Stage
+   -------------------------------------------------------------------------- */
+.gate .l-closing {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 28px;
+  margin-top: clamp(64px, 10vh, 112px);
+  padding: clamp(56px, 9vh, 104px) clamp(20px, 4vw, 40px) clamp(72px, 11vh, 120px);
+  text-align: center;
+}
+
+.gate .l-big {
+  max-width: 820px;
+  margin: 0;
+  color: var(--l-ink);
+  font-family: var(--l-font-display);
+  font-variation-settings: "wght" 660, "ROND" 20, "opsz" 72;
+  font-size: clamp(38px, 6.2vw, 72px);
+  line-height: 0.98;
+  letter-spacing: -0.048em;
+  text-wrap: balance;
+}
+
+.l-big em {
+  font-style: normal;
+  color: var(--l-word-fill);
+  -webkit-text-stroke: var(--l-outline-w) var(--l-word-stroke);
+  paint-order: stroke fill;
+  text-shadow: 0.045em 0.05em 0 var(--l-word-shadow);
+}
+
+.l-closing-cta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+/* --------------------------------------------------------------------------
+   Footer: links, then the interactive dot-wave + kinetic wordmark, then the
+   fine print. It sits on the page background with no band or border
+   breaks, and the wave fades in from the top, so it reads as one piece.
+   -------------------------------------------------------------------------- */
+.gate .l-footer {
+  position: relative;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  overflow: hidden;
+}
+
+.l-footer-inner {
+  position: relative;
+  z-index: 2;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 0 clamp(20px, 4vw, 40px);
+}
+
+.gate .l-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+  padding: 40px 0 0;
+  border: 0;
+}
+
+.gate .l-footer-left {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  flex-wrap: wrap;
+}
+
+.gate .l-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+}
+
+.gate .l-footer-links a,
+.gate .l-footer-links button {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--l-ink-2);
+  font-size: 14px;
+  font-weight: 480;
+  text-decoration: none;
+  cursor: pointer;
+  transition: color 0.18s var(--ease);
+}
+
+.gate .l-footer-links a:hover,
+.gate .l-footer-links button:hover { color: var(--l-ink); }
+
+.l-footer-right { display: flex; align-items: center; gap: 8px; }
+
+.gate .l-footer-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: var(--l-ink-2);
+  transition: background 0.18s var(--ease), color 0.18s var(--ease);
+}
+
+.gate .l-footer-icon:hover { background: rgba(255, 255, 255, 0.06); color: var(--l-ink); }
+.gate .l-footer-icon .ico { width: 18px; height: 18px; }
+
+/* The wave + wordmark */
+.l-footer-stage {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  min-height: clamp(240px, 28vw, 340px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 40px clamp(16px, 3vw, 36px) 0.32em;
+  font-size: clamp(72px, 16.5vw, 220px);
+  cursor: crosshair;
+}
+
+.l-footer-canvas {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.l-footer-wordmark {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  margin: 0;
+  font-family: var(--l-font-display);
+  font-variation-settings: "wght" 820, "ROND" 100, "opsz" 72;
+  font-size: clamp(72px, 16.5vw, 220px);
+  line-height: 0.92;
+  letter-spacing: -0.055em;
+  user-select: none;
+}
+
+.l-fw-char {
+  display: inline-block;
+  color: #F5F4F0;
+  -webkit-text-stroke: 0.026em var(--l-outline);
+  paint-order: stroke fill;
+  transition: transform 0.28s var(--spring), text-shadow 0.25s var(--ease), -webkit-text-stroke-color 0.2s var(--ease);
+  will-change: transform;
+}
+
+.l-fw-char.is-near {
+  -webkit-text-stroke: 0.034em var(--l-accent-2);
+}
+
+.l-fw-char.is-peak {
+  -webkit-text-stroke: 0.042em var(--l-outline);
+  text-shadow: 0.03em 0.035em 0 color-mix(in srgb, var(--l-accent) 45%, transparent);
+}
+
+
+.gate .l-footer-legal {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 20px;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 4px clamp(20px, 4vw, 40px) 26px;
+  border: 0;
+  color: var(--l-ink-3);
+  font-size: 12.5px;
+}
+
+/* --------------------------------------------------------------------------
+   Shared beat & compact modes: keep hero centered & clean
+   -------------------------------------------------------------------------- */
+.gate.is-share .l-nav-links,
+.gate.is-share .l-nav .js-start,
+.gate.is-share .l-sec,
+.gate.is-share .l-closing,
+.gate.is-share .l-footer,
+.gate.is-share .l-cta-link,
+.gate.is-compact .l-nav-links,
+.gate.is-compact .l-nav .js-start,
+.gate.is-compact .l-sec,
+.gate.is-compact .l-closing,
+.gate.is-compact .l-footer,
+.gate.is-compact .l-cta-link {
+  display: none !important;
+}
+
+.gate.is-share .l-hero,
+.gate.is-compact .l-hero {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  text-align: center;
+  padding: 0 clamp(20px, 4vw, 40px) 72px;
+}
+
+.gate.is-share .l-hero-copy,
+.gate.is-compact .l-hero-copy {
+  align-items: center;
+  max-width: 680px;
+}
+
+.gate.is-share .l-cta,
+.gate.is-compact .l-cta {
+  align-items: center;
+}
+
+/* --------------------------------------------------------------------------
+   Responsive
+   -------------------------------------------------------------------------- */
+@media (max-width: 960px) {
+  .l-nav-links { display: none; }
+
+  .gate .l-hero { padding-top: 40px; }
+
+  .l-sec-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .b-span-5, .b-span-4, .b-span-3, .b-span-6, .b-span-7 {
+    grid-column: span 6;
+  }
+}
+
+@media (max-width: 640px) {
+  .b-span-5, .b-span-4, .b-span-3, .b-span-6, .b-span-7 {
+    grid-column: span 12;
+  }
+
+  .gate .demo-card { padding: 14px; }
+  .gate .demo-head { flex-wrap: wrap; }
+  .gate .demo-play { margin-left: 0; width: 100%; justify-content: center; }
+  .gate .l-footer-row { align-items: flex-start; flex-wrap: nowrap; }
+  .gate .l-footer-left { flex-direction: column; align-items: flex-start; gap: 14px; }
+  .gate .l-footer-legal { flex-direction: column; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brand:hover .brand-mark .vinyl-grooves,
+  .mini-songs li.is-active .song-eq i {
+    animation: none !important;
+  }
+  .js-reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
+
+/* An older rule in style.css drew a dot field behind the closing line. */
+.gate .l-closing::before { content: none; }
+
+/* The eyebrow is plain text here, not a pill (style.css draws one). */
+.gate .l-eyebrow { padding: 0; border-radius: 0; background: none; box-shadow: none; }
+
+
+/* The wave starts 240px above the footer and fades in on an eased curve,
+   so it melts out of the page instead of starting at an edge, then runs all
+   the way down behind the fine print. */
+.gate .l-footer { overflow: visible; }
+.gate .l-closing { z-index: 1; }
+
+.l-footer-canvas {
+  top: -240px;
+  height: calc(100% + 240px);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.04) 14%, rgba(0, 0, 0, 0.16) 27%, rgba(0, 0, 0, 0.38) 40%, rgba(0, 0, 0, 0.66) 52%, rgba(0, 0, 0, 0.9) 63%, #000 72%);
+  mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.04) 14%, rgba(0, 0, 0, 0.16) 27%, rgba(0, 0, 0, 0.38) 40%, rgba(0, 0, 0, 0.66) 52%, rgba(0, 0, 0, 0.9) 63%, #000 72%);
+}
+
+
+/* ==========================================================================
+   v3 layout: one bold message, two buttons, the product right below, then
+   one line for what you can do. No eyebrows, kickers or small print.
+   Buttons are white; colour is kept for things that sound (lit keys,
+   recorded steps) and the footer.
+   ========================================================================== */
+.gate:not(.is-share) #gateEyebrow,
+.gate:not(.is-share) #gateNote { display: none; }
+
+.gate .l-hero { padding: clamp(64px, 13vh, 140px) clamp(20px, 4vw, 40px) 0; }
+.l-hero-copy { max-width: 980px; }
+
+.gate .gate-title {
+  margin: 0 0 26px;
+  font-variation-settings: "wght" 700, "ROND" 20, "opsz" 72;
+  font-weight: 700;
+  font-size: clamp(50px, 8.2vw, 112px);
+  line-height: 0.93;
+  letter-spacing: -0.055em;
+}
+
+.gate .hero-word,
+.gate .l-big em {
+  color: var(--l-ink);
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+}
+
+.gate .gate-sub {
+  max-width: 660px;
+  color: var(--l-ink-2);
+  font-size: clamp(17px, 1.55vw, 20px);
+  line-height: 1.5;
+}
+
+.gate .l-cta { margin-top: 36px; }
+.l-cta-row { gap: 12px; }
+
+.gate .btn-vermilion {
+  height: 52px;
+  padding: 0 26px;
+  background: var(--l-ink);
+  color: #0B0B0D;
+  box-shadow: none;
+}
+
+.gate .btn-vermilion:hover { background: #FFFFFF; }
+
+.l-btn-2 {
+  display: inline-flex;
+  align-items: center;
+  height: 52px;
+  padding: 0 24px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px var(--l-line-2);
+  color: var(--l-ink);
+  font-family: var(--l-font-display);
+  font-variation-settings: "wght" 600, "ROND" 40, "opsz" 24;
+  font-size: 16px;
+  letter-spacing: -0.015em;
+  text-decoration: none;
+  transition: background 0.18s var(--ease);
+}
+
+.l-btn-2:hover { background: rgba(255, 255, 255, 0.11); }
+
+/* The product, right under the message */
+.gate .l-demo-sec { padding-top: clamp(56px, 9vh, 96px); }
+.gate .l-demo-shell { max-width: 1040px; margin: 0 auto; }
+
+.gate .demo-play { background: var(--l-ink); color: #0B0B0D; box-shadow: none; }
+.gate .demo-play:hover { background: #FFFFFF; }
+.gate .demo-play.is-playing { background: rgba(255, 255, 255, 0.08); color: var(--l-ink); box-shadow: inset 0 0 0 1px var(--l-line-2); }
+
+.demo-foot-bar { justify-content: center; padding: 16px 14px 6px; }
+.gate .demo-cap { color: var(--l-ink-2); font-size: 15.5px; font-weight: 500; text-align: center; }
+
+/* What you can do: one big line, then the cards */
+.gate #features { padding-top: clamp(96px, 15vh, 160px); }
+
+.gate .l-feat-title {
+  max-width: 900px;
+  margin: 0 auto clamp(36px, 6vh, 56px);
+  text-align: center;
+  font-variation-settings: "wght" 700, "ROND" 20, "opsz" 72;
+  font-size: clamp(40px, 6vw, 80px);
+  line-height: 0.96;
+  letter-spacing: -0.05em;
+}
+
+.b-card-top h3 { font-size: 22px; margin-bottom: 6px; }
+.b-card-top p { font-size: 15.5px; color: var(--l-ink-2); }
+
+/* Closing: the line, one button */
+.gate .l-big {
+  font-variation-settings: "wght" 700, "ROND" 20, "opsz" 72;
+  font-size: clamp(40px, 6.4vw, 84px);
+  letter-spacing: -0.052em;
+}
+
+@media (max-width: 640px) {
+  .l-cta-row { flex-direction: column; width: 100%; }
+  .gate .btn-vermilion, .l-btn-2 { width: 100%; justify-content: center; }
+}
+
+
+/* ==========================================================================
+   v4: Luma-style first screen. The hero fills exactly one screen (100svh)
+   with the message centred, at any zoom; the nav floats over it with only
+   Sign in and Open app; scrolling brings up the playable demo.
+   ========================================================================== */
+.gate .l-nav-wrap { position: sticky; top: 0; }
+.gate .l-nav { height: 68px; }
+
+.l-btn-signin {
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--l-ink-2);
+  font-size: 14px;
+  font-weight: 520;
+  cursor: pointer;
+  transition: color 0.18s var(--ease), background 0.18s var(--ease);
+}
+.l-btn-signin:hover { color: var(--l-ink); background: rgba(255, 255, 255, 0.06); }
+
+.gate .l-hero {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100svh;
+  margin-top: -68px;              /* sit under the floating nav */
+  padding: 88px clamp(20px, 4vw, 40px) 64px;
+  box-sizing: border-box;
+}
+
+/* size from width AND height, so the composition holds when zooming */
+.gate .gate-title { font-size: clamp(46px, min(8.4vw, 13.5svh), 120px); }
+.gate .gate-sub { font-size: clamp(16px, min(1.55vw, 2.5svh), 20px); }
+
+/* the one coloured word */
+.gate .hero-word { color: var(--l-accent); }
+
+.gate .l-demo-sec { padding-top: clamp(24px, 5vh, 56px); }
+
+/* ---- accent options (preview locally with ?accent=NAME) ---- */
+html[data-accent="lime"] .gate     { --l-accent: #C5F82A; --l-accent-ink: #121A04; }
+html[data-accent="cyan"] .gate     { --l-accent: #22D3EE; --l-accent-ink: #04222A; }
+html[data-accent="blue"] .gate     { --l-accent: #4A35FF; --l-accent-ink: #FFFFFF; }
+html[data-accent="pink"] .gate     { --l-accent: #FF3D8B; --l-accent-ink: #FFFFFF; }
+html[data-accent="yellow"] .gate   { --l-accent: #FFD23F; --l-accent-ink: #1F1800; }
+html[data-accent="mint"] .gate     { --l-accent: #3DDC97; --l-accent-ink: #04241A; }
+
+
+/* ==========================================================================
+   Hero song cards: real songs floating around the message (Luma-style).
+   They sit behind the text, drift slowly, lean with the pointer, and
+   brighten on hover. Each opens the app on its song.
+   ========================================================================== */
+.gate .l-hero { position: relative; overflow: hidden; max-width: none; width: 100%; }
+.gate .l-hero-copy { position: relative; z-index: 2; }
+
+.hero-floats { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+
+.hf-card {
+  --rot: 0deg;
+  --s: 1;
+  --px: 0px;
+  --py: 0px;
+  position: absolute;
+  width: 158px;
+  padding: 7px 7px 9px;
+  border-radius: 16px;
+  background: var(--l-surface);
+  box-shadow: inset 0 0 0 1px var(--l-line), 0 18px 40px -18px rgba(0, 0, 0, 0.8);
+  color: var(--l-ink);
+  text-decoration: none;
+  pointer-events: auto;
+  opacity: 0;
+  transform: translate(var(--px), calc(var(--py) + 18px)) rotate(var(--rot)) scale(var(--s));
+  transition: opacity 0.8s var(--ease) var(--d), transform 0.8s var(--ease) var(--d), box-shadow 0.2s var(--ease);
+}
+
+.hero-floats.is-in .hf-card {
+  opacity: var(--o, 0.55);
+  transform: translate(var(--px), var(--py)) rotate(var(--rot)) scale(var(--s));
+}
+
+.hero-floats.is-in .hf-card:hover {
+  opacity: 1;
+  transform: translate(var(--px), calc(var(--py) - 4px)) rotate(0deg) scale(calc(var(--s) * 1.04));
+  box-shadow: inset 0 0 0 1px var(--l-line-2), 0 24px 50px -18px rgba(0, 0, 0, 0.9);
+  transition-delay: 0s;
+}
+
+/* slow bob, each card on its own beat */
+.hf-card > * { animation: hf-bob 7s ease-in-out infinite alternate; animation-delay: calc(var(--d) * -9); }
+@keyframes hf-bob { from { transform: translateY(-4px); } to { transform: translateY(5px); } }
+
+.hf-art { position: relative; display: block; overflow: hidden; border-radius: 10px; aspect-ratio: 16 / 10; background: var(--l-surface-2); }
+.hf-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.hf-play {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--l-accent);
+  color: var(--l-accent-ink);
+  opacity: 0;
+  transform: scale(0.8);
+  transition: opacity 0.18s var(--ease), transform 0.18s var(--ease);
+}
+.hf-play svg { width: 13px; height: 13px; margin-left: 2px; }
+.hf-card:hover .hf-play { opacity: 1; transform: none; }
+
+.hf-meta { display: flex; flex-direction: column; gap: 1px; padding: 9px 4px 0; min-width: 0; }
+.hf-meta b { overflow: hidden; font-size: 13.5px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.hf-meta small { overflow: hidden; color: var(--l-ink-3); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
+
+/* a tiny key map: where the keys sit in the song */
+.hf-marks { display: flex; align-items: center; gap: 4px; height: 14px; padding: 8px 4px 0; box-sizing: content-box; }
+.hf-marks i { flex: 1; height: 8px; border-radius: 2px; background: rgba(255, 255, 255, 0.12); }
+.hf-marks i.on { height: 14px; background: var(--l-accent); }
+
+/* placement: two staggered columns at the edges, plus a pair under the
+   buttons; the middle stays clear for the message */
+.hf-a { left: 2.5%; top: 12%; --rot: -6deg; }
+.hf-b { left: 9%;   top: 41%; --rot: 4deg;  --s: 0.82; --o: 0.42; }
+.hf-c { left: 3%;   top: 69%; --rot: 3deg; }
+.hf-d { right: 2.5%; top: 11%; --rot: 6deg; }
+.hf-e { right: 9%;  top: 42%; --rot: -4deg; --s: 0.82; --o: 0.42; }
+.hf-f { right: 3%;  top: 70%; --rot: -5deg; }
+.hf-g { left: 21%;  bottom: 2%; --rot: -3deg; --s: 0.74; --o: 0.36; }
+.hf-h { right: 21%; bottom: 3%; --rot: 4deg;  --s: 0.74; --o: 0.36; }
+
+/* a soft pool of page colour behind the words keeps them crisp */
+.gate .l-hero-copy::before {
+  content: "";
+  position: absolute;
+  inset: -12% -8%;
+  z-index: -1;
+  background: radial-gradient(closest-side, var(--l-bg) 55%, transparent);
+  pointer-events: none;
+}
+
+/* tighter screens: drop the inner pair first, then the bottom pair */
+@media (max-width: 1400px) { .hf-b, .hf-e { display: none; } }
+@media (max-width: 1060px) { .hf-g, .hf-h { display: none; } .hf-card { width: 140px; } }
+@media (max-width: 760px)  {
+  .hf-card { width: 112px; padding: 6px 6px 8px; --o: 0.4; }
+  .hf-meta, .hf-marks { display: none; }
+  .hf-a { left: -22px; top: 10%; }
+  .hf-d { right: -22px; top: 9%; }
+  .hf-c { left: -26px; top: auto; bottom: 4%; }
+  .hf-f { right: -26px; top: auto; bottom: 3%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hf-card > * { animation: none; }
+}
+
+.gate.is-share .hero-floats { display: none; }
+
+
+/* ==========================================================================
+   Poster style (after Allo's "Easy Does" poster): the highlighted words are
+   printed in peach and ultramarine scanlines, edged in ultramarine, with a
+   hot-pink misprint just off register. Used for the hero word, the closing
+   words and the footer wordmark; everything else stays calm.
+   ========================================================================== */
+.gate {
+  --p-ink: #4A35FF;      /* ultramarine */
+  --p-paper: #FFC9A8;    /* peach */
+  --p-pop: #FF375F;      /* hot pink */
+  --l-accent: #4A35FF;
+  --l-accent-ink: #FFFFFF;
+}
+
+.gate .hero-word,
+.gate .l-big em {
+  color: transparent;
+  background-image: repeating-linear-gradient(180deg, var(--p-paper) 0 0.062em, var(--p-ink) 0.062em 0.086em);
+  background-size: 100% 0.086em;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-stroke: 0.022em var(--p-ink);
+  text-shadow: none;
+  animation: p-scan 5s linear infinite;
+}
+
+/* the misprint: a pink copy nudged right, a blue one nudged left */
+.gate .hero-rot,
+.gate .l-big em {
+  filter: drop-shadow(0.03em 0.012em 0 var(--p-pop));
+}
+.gate .l-big em { display: inline-block; }
+
+@keyframes p-scan { to { background-position: 0 0.86em; } }
+
+/* footer wordmark: same print, outline lights pink near the cursor */
+.l-fw-char {
+  color: transparent;
+  background-image: repeating-linear-gradient(180deg, var(--p-paper) 0 0.062em, var(--p-ink) 0.062em 0.086em);
+  background-size: 100% 0.086em;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-stroke: 0.022em var(--p-ink);
+  paint-order: normal;
+  filter: drop-shadow(0.03em 0 0 var(--p-pop));
+}
+.l-fw-char.is-near { -webkit-text-stroke: 0.03em var(--p-pop); }
+.l-fw-char.is-peak { -webkit-text-stroke: 0.036em var(--p-pop); text-shadow: none; filter: drop-shadow(0.04em 0.02em 0 var(--p-ink)); }
+
+/* small touches of the same print elsewhere */
+.gate .bubble { background: var(--p-pop); }
+.hf-marks i.on { background: var(--p-paper); }
+
+@media (prefers-reduced-motion: reduce) {
+  .gate .hero-word, .gate .l-big em { animation: none; }
+}
+
+
+/* ==========================================================================
+   Easy Does palette everywhere: peach is the "lit" colour (keys, steps,
+   meters), ultramarine is the ink, pink is the pop. No plain electric blue.
+   ========================================================================== */
+.gate {
+  --l-accent: #FFC9A8;          /* peach: what lights up */
+  --l-accent-ink: #0B0B0D;      /* near-black text on peach (no blue letters) */
+  --pop-pink: #FF5FA8;
+  --pop-orange: #FF9A2E;
+  --pop-yellow: #FFD93D;
+  --pop-green: #8BEA3A;
+  --pop-cyan: #45D7FF;
+  --pop-ink: #1B0F45;
+}
+.gate .bubble { color: #FFFFFF; }
+.gate .demo-tl i.is-on { background: var(--p-pop); }
+
+/* ---- descenders: let the printed fill reach the bottom of p, g, y ---- */
+.gate .hero-word,
+.gate .l-big em,
+.l-fw-char {
+  padding: 0.04em 0.03em 0.26em;
+  margin: -0.04em -0.03em -0.26em;
+}
+
+/* ---- footer wordmark: always drifting a little; glitches on hover ---- */
+.l-footer-wordmark { animation: fw-drift 6s ease-in-out infinite; }
+@keyframes fw-drift {
+  0%, 100% { transform: translate(0, 0) skewX(0deg); }
+  25%      { transform: translate(-3px, -2px) skewX(-0.6deg); }
+  50%      { transform: translate(2px, -5px) skewX(0.4deg); }
+  75%      { transform: translate(-1px, -2px) skewX(-0.3deg); }
+}
+
+.l-fw-char { position: relative; animation: p-scan 6s linear infinite; }
+.l-fw-char::before,
+.l-fw-char::after {
+  content: attr(data-c);
+  position: absolute;
+  inset: 0;
+  padding: inherit;
+  -webkit-text-stroke: 0;
+  background: none;
+  pointer-events: none;
+  opacity: 0;
+  animation: fw-slice 0.5s steps(5) infinite, fw-blip 4.2s steps(1) infinite;
+}
+.l-fw-char::before { color: var(--p-pop); }
+.l-fw-char::after  { color: var(--p-ink); animation-direction: reverse, normal; animation-delay: 0s, 2.1s; }
+.l-fw-char:nth-child(2n)::before { animation-delay: 0s, 1.3s; }
+.l-fw-char:nth-child(3n)::after  { animation-delay: 0s, 3.2s; }
+
+/* now and then, a short flicker even at rest */
+@keyframes fw-blip {
+  0%, 91%  { opacity: 0; }
+  92%      { opacity: 0.85; }
+  95%      { opacity: 0; }
+  97%      { opacity: 0.6; }
+  100%     { opacity: 0; }
+}
+@keyframes fw-slice {
+  0%   { clip-path: inset(8% 0 78% 0);  transform: translateX(-0.035em); }
+  20%  { clip-path: inset(58% 0 24% 0); transform: translateX(0.045em); }
+  40%  { clip-path: inset(32% 0 50% 0); transform: translateX(-0.02em); }
+  60%  { clip-path: inset(76% 0 6% 0);  transform: translateX(0.03em); }
+  80%  { clip-path: inset(2% 0 88% 0);  transform: translateX(-0.045em); }
+  100% { clip-path: inset(44% 0 38% 0); transform: translateX(0.02em); }
+}
+
+/* hovering the word: the glitch stays on, the letters still lift */
+.l-footer-wordmark:hover { animation-duration: 0.9s; }
+.l-footer-wordmark:hover .l-fw-char { animation-duration: 1.4s; }
+.l-footer-wordmark:hover .l-fw-char::before,
+.l-footer-wordmark:hover .l-fw-char::after {
+  opacity: 0.7;
+  animation: fw-slice 0.32s steps(4) infinite;
+}
+.l-footer-wordmark:hover .l-fw-char::after { animation-direction: reverse; }
+
+/* ==========================================================================
+   Buttons: calm at rest, Allo Pop on hover/press. Each gets its own pop
+   colour, rounder letters and a chunky ink drop. Works with touch (press)
+   and keyboard (focus) too.
+   ========================================================================== */
+.gate .btn-vermilion,
+.gate .l-btn-2,
+.gate .l-btn-nav,
+.gate .l-btn-signin,
+.gate .demo-play,
+.gate .shuffle-trigger {
+  --pop: var(--pop-yellow);
+  transition: background 0.16s var(--ease), color 0.16s var(--ease), transform 0.16s var(--spring), box-shadow 0.16s var(--ease), font-variation-settings 0.2s var(--ease);
+}
+.gate .l-btn-2       { --pop: var(--pop-cyan); }
+.gate .l-btn-nav     { --pop: var(--pop-green); }
+.gate .l-btn-signin  { --pop: var(--pop-pink); }
+.gate .demo-play     { --pop: var(--pop-pink); }
+.gate .shuffle-trigger { --pop: var(--pop-orange); }
+.gate .l-closing .btn-vermilion { --pop: var(--pop-orange); }
+
+@media (hover: hover) {
+  .gate .btn-vermilion:hover,
+  .gate .l-btn-2:hover,
+  .gate .l-btn-nav:hover,
+  .gate .l-btn-signin:hover,
+  .gate .demo-play:hover,
+  .gate .shuffle-trigger:hover {
+    background: var(--pop);
+    color: var(--pop-ink);
+    box-shadow: 0 4px 0 var(--pop-ink), inset 0 0 0 2px var(--pop-ink);
+    transform: translateY(-3px) rotate(-1deg);
+    font-variation-settings: "wght" 800, "ROND" 100, "opsz" 24;
+  }
+}
+.gate .btn-vermilion:active,
+.gate .l-btn-2:active,
+.gate .l-btn-nav:active,
+.gate .l-btn-signin:active,
+.gate .demo-play:active,
+.gate .shuffle-trigger:active {
+  background: var(--pop);
+  color: var(--pop-ink);
+  box-shadow: 0 1px 0 var(--pop-ink), inset 0 0 0 2px var(--pop-ink);
+  transform: translateY(1px);
+}
+.gate .btn-vermilion:focus-visible,
+.gate .l-btn-2:focus-visible,
+.gate .l-btn-nav:focus-visible,
+.gate .l-btn-signin:focus-visible,
+.gate .demo-play:focus-visible,
+.gate .shuffle-trigger:focus-visible {
+  outline: 2px solid var(--pop);
+  outline-offset: 3px;
+}
+
+/* footer links: each lights up in its own pop colour */
+.gate .l-footer-links > :nth-child(1):hover { color: var(--pop-yellow); }
+.gate .l-footer-links > :nth-child(2):hover { color: var(--pop-cyan); }
+.gate .l-footer-links > :nth-child(3):hover { color: var(--pop-green); }
+.gate .l-footer-links > :nth-child(4):hover { color: var(--pop-pink); }
+
+@media (prefers-reduced-motion: reduce) {
+  .l-footer-wordmark, .l-fw-char, .l-fw-char::before, .l-fw-char::after { animation: none !important; }
+}
+
+
+/* ==========================================================================
+   Hero: the samppl logo as the word, a celebration burst, two back cards
+   ========================================================================== */
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* the logo state: no poster print on the word itself, the logo at headline size */
+.gate .hero-word.is-logo {
+  padding: 0.02em 0.06em 0.12em;
+  margin: -0.02em -0.06em -0.12em;
+  background: none;
+  -webkit-text-stroke: 0;
+  color: inherit;
+  animation: none;
+}
+.gate .hero-rot:has(.is-logo) { filter: none; }
+.gate .hero-word.is-logo .brand-pop {
+  font-size: 1.04em;
+  letter-spacing: -0.02em;
+  animation: logo-land 0.7s var(--spring) both;
+}
+.gate .hero-word.is-logo .brand-pop i { -webkit-text-stroke: 0.16em #1B0F45; text-shadow: 0 0.07em 0 #1B0F45; }
+.gate .hero-word.is-logo .brand-pop i:nth-child(n) { animation: logo-letter 0.6s var(--spring) both; }
+.gate .hero-word.is-logo .brand-pop i:nth-child(2) { animation-delay: 0.05s; }
+.gate .hero-word.is-logo .brand-pop i:nth-child(3) { animation-delay: 0.1s; }
+.gate .hero-word.is-logo .brand-pop i:nth-child(4) { animation-delay: 0.15s; }
+.gate .hero-word.is-logo .brand-pop i:nth-child(5) { animation-delay: 0.2s; }
+.gate .hero-word.is-logo .brand-pop i:nth-child(6) { animation-delay: 0.25s; }
+
+@keyframes logo-land { from { transform: scale(0.6) rotate(-4deg); } to { transform: none; } }
+@keyframes logo-letter {
+  0%   { transform: translateY(0.35em) rotate(var(--r)) scale(0.6); }
+  60%  { transform: translateY(-0.12em) rotate(var(--r)) scale(1.08); }
+  100% { transform: translateY(var(--y)) rotate(var(--r)) scale(1); }
+}
+
+/* the burst: little pop logos flying out from the word */
+.hero-burst { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; }
+.hb-logo {
+  position: absolute;
+  font-size: var(--sz);
+  transform: translate(-50%, -50%) scale(0.2);
+  opacity: 0;
+  animation: hb-fly 1.9s cubic-bezier(0.16, 0.84, 0.3, 1) var(--delay) forwards;
+}
+.hb-logo .brand-pop { font-size: 1em; }
+@keyframes hb-fly {
+  0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.2) rotate(0deg); }
+  14%  { opacity: 1; }
+  55%  { opacity: 1; transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(1) rotate(var(--rot)); }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--dx) * 1.15), calc(-50% + var(--dy) * 1.15 - 30px)) scale(0.85) rotate(var(--rot)); }
+}
+
+/* two more cards, small and far back, above the headline */
+.hf-i { left: 27%; top: max(70px, 6%); --rot: -4deg; --s: 0.62; --o: 0.34; filter: blur(0.5px); }
+.hf-j { right: 27%; top: max(64px, 5%); --rot: 5deg;  --s: 0.62; --o: 0.34; filter: blur(0.5px); }
+/* narrower screens: they move toward the edges and shrink, but stay */
+@media (max-width: 1180px) {
+  .hf-i { left: 16%; }
+  .hf-j { right: 16%; }
+  .hf-i, .hf-j { --s: 0.56; }
+}
+@media (max-width: 760px) {
+  .hf-i, .hf-j { display: block; top: 64px; --s: 1; --o: 0.3; width: 84px; }
+  .hf-i { left: 26%; }
+  .hf-j { right: 26%; }
+}
+
+
+/* Pressed keys light up instantly (no fade-in), so a quick tap shows a full
+   peach key with a dark letter; letting go still fades out softly. */
+.gate .demo-key.is-on,
+.gate .demo-key.is-on span { transition: none; }
+.gate .demo-key span { transition: color 0.12s var(--ease); }
+
+
+/* ==========================================================================
+   Footer wordmark = the samppl logo, big: Allo Pop letters (each its own
+   colour, thick ink outline, ultramarine sticker edge), still drifting,
+   still glitching, still lifting toward the cursor.
+   ========================================================================== */
+.l-footer-wordmark {
+  font-variation-settings: "wght" 900, "ROND" 100, "opsz" 72;
+  letter-spacing: -0.015em;
+  filter: drop-shadow(0.022em 0 0 #4A35FF) drop-shadow(-0.022em 0 0 #4A35FF) drop-shadow(0 0.022em 0 #4A35FF) drop-shadow(0 -0.022em 0 #4A35FF);
+}
+
+.l-fw-char {
+  --r: 0deg;
+  --y: 0em;
+  margin-left: -0.03em;
+  color: var(--c);
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  -webkit-text-stroke: 0.15em #1B0F45;
+  paint-order: stroke fill;
+  text-shadow: 0 0.06em 0 #1B0F45;
+  filter: none;
+  transform: translateY(var(--y)) rotate(var(--r));
+  animation: none;
+}
+.l-fw-char:nth-child(1) { --c: #FF5FA8; --r: -6deg; }
+.l-fw-char:nth-child(2) { --c: #FF9A2E; --r: 4deg;  --y: -0.05em; }
+.l-fw-char:nth-child(3) { --c: #FFD93D; --r: -3deg; }
+.l-fw-char:nth-child(4) { --c: #8BEA3A; --r: 5deg;  --y: -0.04em; }
+.l-fw-char:nth-child(5) { --c: #45D7FF; --r: -4deg; }
+.l-fw-char:nth-child(6) { --c: #FFC9A8; --r: 6deg;  --y: -0.05em; }
+
+/* near the cursor the outline lights up: ultramarine, then pink at the peak */
+.l-fw-char.is-near { -webkit-text-stroke: 0.15em #4A35FF; }
+.l-fw-char.is-peak {
+  -webkit-text-stroke: 0.16em #FF375F;
+  text-shadow: 0 0.06em 0 #1B0F45, 0.04em 0.02em 0 #4A35FF;
+  filter: none;
+}
+
+
+/* ==========================================================================
+   Footer logo, nonchalant: a slow lazy sway, a rare flicker at rest, and a
+   lighter, slower glitch on hover. Cool, not a disco.
+   ========================================================================== */
+.l-footer-wordmark { animation: fw-drift 11s ease-in-out infinite; }
+@keyframes fw-drift {
+  0%, 100% { transform: translate(0, 0) rotate(0deg); }
+  50%      { transform: translate(0, -3px) rotate(-0.4deg); }
+}
+
+.l-fw-char::before,
+.l-fw-char::after { animation: fw-slice 0.9s steps(3) infinite, fw-blip 9s steps(1) infinite; }
+@keyframes fw-blip {
+  0%, 96% { opacity: 0; }
+  97%     { opacity: 0.4; }
+  98.5%   { opacity: 0; }
+  100%    { opacity: 0; }
+}
+
+.l-footer-wordmark:hover { animation-duration: 11s; }
+.l-footer-wordmark:hover .l-fw-char::before,
+.l-footer-wordmark:hover .l-fw-char::after {
+  opacity: 0.38;
+  animation: fw-slice 0.75s steps(3) infinite;
+}
+
+.l-fw-char { transition: transform 0.45s var(--ease), text-shadow 0.3s var(--ease), -webkit-text-stroke-color 0.3s var(--ease); }
+
+
+/* Footer logo: no glitch, just the pop-out toward the cursor. */
+.l-fw-char::before,
+.l-fw-char::after { content: none; animation: none; }
+
+/* Hover outlines come from each letter's own colour (like Allo Pop's darker
+   inner ring), instead of a blue / pink swap: near the cursor the ink
+   outline takes on a deep shade of the letter; right under it, a richer one. */
+.l-fw-char.is-near {
+  -webkit-text-stroke: 0.15em color-mix(in srgb, var(--c) 38%, #1B0F45);
+  text-shadow: 0 0.06em 0 color-mix(in srgb, var(--c) 30%, #1B0F45);
+}
+.l-fw-char.is-peak {
+  -webkit-text-stroke: 0.16em color-mix(in srgb, var(--c) 62%, #1B0F45);
+  text-shadow: 0 0.07em 0 color-mix(in srgb, var(--c) 40%, #1B0F45);
+}
+
+/* Hover, take three: one look for every letter, no colour-on-colour.
+   Near the cursor the letter rises on a deeper ink drop (a 3D pop); right
+   under it, it gets a crisp white sticker ring on top of that drop. */
+.l-fw-char.is-near {
+  -webkit-text-stroke: 0.15em #1B0F45;
+  text-shadow: 0 0.1em 0 #1B0F45;
+  filter: brightness(1.06);
+}
+.l-fw-char.is-peak {
+  -webkit-text-stroke: 0.12em #FFFFFF;
+  text-shadow: 0 0.04em 0 #FFFFFF, 0 0.13em 0 #1B0F45;
+  filter: brightness(1.08);
+}
+
+/* Hover, final: the letter under the cursor inverts - its fill turns ink and
+   its outline takes the letter's colour. Neighbours just rise a little. */
+.l-fw-char.is-near {
+  -webkit-text-stroke: 0.15em #1B0F45;
+  text-shadow: 0 0.09em 0 #1B0F45;
+  filter: none;
+}
+.l-fw-char.is-peak {
+  color: #1B0F45;
+  -webkit-text-stroke: 0.2em var(--c);
+  text-shadow: 0 0.09em 0 color-mix(in srgb, var(--c) 45%, #1B0F45);
+  filter: none;
+}
+.l-fw-char { transition: transform 0.45s var(--ease), color 0.2s var(--ease), text-shadow 0.25s var(--ease), -webkit-text-stroke-color 0.2s var(--ease); }
+
+
+/* ==========================================================================
+   Burst -> cards: the mini logos are animated in JS (Web Animations, only
+   transform + opacity, so it stays smooth). When one lands in a card the
+   card is "supercharged".
+   ========================================================================== */
+.hb-logo { animation: none; opacity: 0; will-change: transform, opacity; }
+
+.hf-card { overflow: hidden; }
+.hf-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 35%, rgba(255, 201, 168, 0.5) 50%, transparent 65%);
+  background-size: 260% 100%;
+  background-position: 130% 0;
+  opacity: 0;
+}
+
+.hf-card.is-charged {
+  animation: hf-charge 1.2s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.hf-card.is-charged::after { animation: hf-sweep 0.9s cubic-bezier(0.3, 0.7, 0.3, 1) 0.05s; }
+.hf-card.is-charged .hf-marks i { animation: hf-mark 0.9s var(--ease) both; animation-delay: calc(var(--i) * 35ms); }
+
+@keyframes hf-charge {
+  0%   { scale: 1;    opacity: var(--o, 0.55); box-shadow: inset 0 0 0 1px var(--l-line), 0 18px 40px -18px rgba(0, 0, 0, 0.8); }
+  18%  { scale: 1.09; opacity: 1;    box-shadow: inset 0 0 0 2px #FFC9A8, 0 0 0 4px rgba(74, 53, 255, 0.55), 0 0 42px 4px rgba(74, 53, 255, 0.45); }
+  45%  { scale: 1.03; opacity: 1;    box-shadow: inset 0 0 0 2px #FFC9A8, 0 0 0 2px rgba(74, 53, 255, 0.35), 0 0 30px 2px rgba(74, 53, 255, 0.3); }
+  100% { scale: 1;    opacity: var(--o, 0.55); box-shadow: inset 0 0 0 1px var(--l-line), 0 18px 40px -18px rgba(0, 0, 0, 0.8); }
+}
+@keyframes hf-sweep {
+  0%   { opacity: 1; background-position: 130% 0; }
+  100% { opacity: 0; background-position: -30% 0; }
+}
+@keyframes hf-mark {
+  0%   { background: rgba(255, 255, 255, 0.12); height: 8px; }
+  35%  { background: #FFC9A8; height: 14px; }
+  100% { background: rgba(255, 255, 255, 0.12); height: 8px; }
+}
+.hf-card.is-charged .hf-marks i.on { animation-name: hf-mark-on; }
+@keyframes hf-mark-on {
+  0%, 100% { background: #FFC9A8; height: 14px; }
+  35%      { background: #FFFFFF; height: 14px; }
+}
+
+
+/* Luma-style: one card always peeking in from the top centre, cut off by the
+   top edge, its bottom resting just above the headline. Full strength,
+   straight, at every screen size. */
+.hf-k {
+  left: calc(50% - 82px);
+  top: -78px;
+  width: 164px;
+  --rot: 0deg;
+  --s: 1;
+  --o: 0.92;
+}
+@media (max-width: 1060px) { .hf-k { width: 150px; left: calc(50% - 75px); top: -74px; } }
+@media (max-height: 700px) { .hf-k { top: -112px; } }
+@media (max-width: 760px) {
+  .hf-k { width: 118px; left: calc(50% - 59px); top: -40px; --o: 0.9; }
+  .hf-k .hf-meta, .hf-k .hf-marks { display: none; }
+  .hf-i, .hf-j { display: none; }          /* the centre card takes the top on phones */
+}
+
+/* the top card shows just its artwork, like Luma's, with the lower part of the
+   picture peeking in under the top edge */
+.hf-k { width: 196px; left: calc(50% - 98px); top: -46px; padding: 8px; }
+.hf-k .hf-meta, .hf-k .hf-marks { display: none; }
+@media (max-width: 1060px) { .hf-k { width: 176px; left: calc(50% - 88px); top: -42px; } }
+@media (max-height: 700px) { .hf-k { top: -62px; } }
+@media (max-width: 760px)  { .hf-k { width: 132px; left: calc(50% - 66px); top: -26px; padding: 6px; } }
+@media (min-width: 1061px) { .hf-k { width: 224px; left: calc(50% - 112px); top: -40px; } }
+/* phones: the nav fills the very top, so the card sits just under it */
+@media (max-width: 760px) { .hf-k { top: 74px; width: 128px; left: calc(50% - 64px); --o: 0.85; } }
+
+
+/* Supercharged cards cash out: they shrink and blur away, then come back as a
+   new song (fade + settle). Only opacity, scale and blur animate. */
+.hf-card.is-leaving  { animation: hf-leave 0.45s cubic-bezier(0.4, 0, 0.7, 0.2) forwards; pointer-events: none; }
+.hf-card.is-entering { animation: hf-enter 0.7s cubic-bezier(0.2, 0.8, 0.3, 1) both; }
+@keyframes hf-leave {
+  from { opacity: var(--o, 0.55); scale: 1;    filter: blur(0); }
+  to   { opacity: 0;              scale: 0.8;  filter: blur(6px); }
+}
+@keyframes hf-enter {
+  from { opacity: 0;              scale: 0.9;  filter: blur(6px); }
+  60%  { opacity: 1;              scale: 1.03; filter: blur(0); }
+  to   { opacity: var(--o, 0.55); scale: 1;    filter: blur(0); }
+}
+
+
+/* ==========================================================================
+   Easy Does print, refined: like the poster on the Allo site. Peach letters
+   with very fine, still ultramarine scanlines (1px every 3px), a thin
+   ultramarine outline and a faint pink misregistration. No moving stripes.
+   ========================================================================== */
+.gate .hero-word:not(.is-logo),
+.gate .l-big em {
+  color: transparent;
+  background-image: repeating-linear-gradient(180deg, #FFC9A8 0 2px, rgba(74, 53, 255, 0.62) 2px 3px);
+  background-size: 100% 3px;
+  background-position: 0 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-stroke: 0.018em #4A35FF;
+  paint-order: normal;
+  text-shadow: none;
+  animation: none;
+}
+.gate .hero-rot,
+.gate .l-big em {
+  filter: drop-shadow(0.016em 0.008em 0 rgba(255, 55, 95, 0.85));
+}
+.gate .hero-rot:has(.is-logo) { filter: none; }
+
+
+/* ==========================================================================
+   Hero words + "you love.": Allo Pop letters, the quieter cousin of the logo.
+   Round heavy Allo, white letters, each ringed in its own pop colour with a
+   deep drop in that colour, gently tilted. They pop in one by one.
+   ========================================================================== */
+.gate .hero-word.is-popword,
+.gate .l-big em.is-popword {
+  padding: 0.04em 0.06em 0.12em;
+  margin: -0.04em -0.06em -0.12em;
+  color: inherit;
+  background: none;
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+  animation: none;
+  filter: none;
+}
+.gate .hero-rot:has(.is-popword) { filter: none; }
+
+.pop-word {
+  font-variation-settings: "wght" 860, "ROND" 100, "opsz" 72;
+  letter-spacing: 0.005em;
+}
+.pop-word i {
+  display: inline-block;
+  font-style: normal;
+  color: #FFFFFF;
+  -webkit-text-stroke: 0.13em var(--c);
+  paint-order: stroke fill;
+  text-shadow: 0 0.075em 0 color-mix(in srgb, var(--c) 45%, #1B0F45);
+  transform: rotate(var(--r));
+  animation: pw-in 0.55s cubic-bezier(0.34, 1.4, 0.64, 1) both;
+  animation-delay: calc(var(--k) * 35ms);
+}
+@keyframes pw-in {
+  from { opacity: 0; transform: translateY(0.3em) rotate(var(--r)) scale(0.7); }
+  to   { opacity: 1; transform: rotate(var(--r)) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) { .pop-word i { animation: none; } }
+
+/* pop-letter words: black inside, coloured ring outside */
+.pop-word i {
+  color: #0B0B0D;
+  text-shadow: 0 0.075em 0 color-mix(in srgb, var(--c) 55%, #0B0B0D);
+}
+
+/* pop-letter words in the logo's own style: each letter filled with its
+   colour, ringed in ink, with an ink drop. The ultramarine sticker edge
+   stays the logo's alone. */
+.pop-word i {
+  color: var(--c);
+  -webkit-text-stroke: 0.16em #1B0F45;
+  paint-order: stroke fill;
+  text-shadow: 0 0.08em 0 #1B0F45;
+}
+.pop-word { filter: none; }
+
+/* pressed demo keys: their own pop colour, toned down a touch, ink letter */
+.gate .demo-key.is-on {
+  background: color-mix(in srgb, var(--c, #FFC9A8) 70%, #202027);
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--c, #FFC9A8) 55%, #1B0F45);
+}
+.gate .demo-key.is-on span { color: #1B0F45; }
+
+
+/* ==========================================================================
+   Pop colours in the feature cards + demo timeline (softened like the keys)
+   ========================================================================== */
+.gate { --pc1: #FF5FA8; --pc2: #FF9A2E; --pc3: #FFD93D; --pc4: #8BEA3A; --pc5: #45D7FF; --pc6: #FFC9A8; }
+
+/* timeline marks light in their key's colour */
+.gate .demo-tl i.is-on { background: var(--c, #FFC9A8); box-shadow: none; }
+
+/* "Any song": each row's little equaliser in its own colour */
+.gate .mini-songs li:nth-child(1) { --c: var(--pc1); }
+.gate .mini-songs li:nth-child(2) { --c: var(--pc5); }
+.gate .mini-songs li:nth-child(3) { --c: var(--pc4); }
+.gate .song-eq i { background: var(--c); }
+.gate .mini-songs li.is-active { background: color-mix(in srgb, var(--c) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 35%, transparent); }
+
+/* "Hold to play": the key and its meter in pink */
+.gate .hold-key-btn.is-held,
+.gate .hold-key-btn:active { background: color-mix(in srgb, var(--pc1) 78%, #202027); color: #1B0F45; box-shadow: 0 1px 0 color-mix(in srgb, var(--pc1) 45%, #1B0F45); }
+.gate .hold-meter-fill { background: color-mix(in srgb, var(--pc1) 78%, #202027); }
+
+/* "Shuffle": lit pins cycle the colours */
+.shuffle-pin.is-lit:nth-child(6n+1) { background: var(--pc1); }
+.shuffle-pin.is-lit:nth-child(6n+2) { background: var(--pc2); }
+.shuffle-pin.is-lit:nth-child(6n+3) { background: var(--pc3); }
+.shuffle-pin.is-lit:nth-child(6n+4) { background: var(--pc4); }
+.shuffle-pin.is-lit:nth-child(6n+5) { background: var(--pc5); }
+.shuffle-pin.is-lit:nth-child(6n)   { background: var(--pc6); }
+
+/* "Record a beat": steps light in the colours, toned down */
+.seq-step:nth-child(6n+1) { --c: var(--pc1); }
+.seq-step:nth-child(6n+2) { --c: var(--pc2); }
+.seq-step:nth-child(6n+3) { --c: var(--pc3); }
+.seq-step:nth-child(6n+4) { --c: var(--pc4); }
+.seq-step:nth-child(6n+5) { --c: var(--pc5); }
+.seq-step:nth-child(6n)   { --c: var(--pc6); }
+.seq-step.is-on { background: color-mix(in srgb, var(--c) 72%, #202027); box-shadow: none; }
+
+/* "Send it as a link": the bubble in the logo's pink, ink text */
+.gate .bubble { background: color-mix(in srgb, var(--pc1) 85%, #202027); color: #1B0F45; }
+
+/* demo title: "Just for Now" + a little samppl'd pop badge */
+.demo-title-row { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.demo-pop { font-size: 17px; }
+.demo-pop i:nth-child(7) { color: #FF5FA8; --r: 0deg; margin-left: -0.02em; }
+.demo-pop i:nth-child(8) { color: #FF9A2E; --r: -5deg; }
+
+/* headline spacing: a touch looser so letters like "rn" in "Turn" don't
+   fuse into an "m" at large sizes */
+.gate .gate-title { letter-spacing: -0.036em; }
+.gate .l-big, .gate .l-feat-title { letter-spacing: -0.034em; }
+
+/* hero pop words ("a drum kit.", "an instrument."): letters a little closer */
+.pop-word { letter-spacing: -0.018em; }
+.pop-word { word-spacing: 0.14em; }
+
+/* "samppl'd" badge: the logo, then a plain "'d" in the title's own type */
+.demo-title-row { gap: 6px; }
+.demo-pop-d {
+  margin-left: -4px;
+  color: var(--l-ink);
+  font-family: var(--l-font-display);
+  font-variation-settings: "wght" 620, "ROND" 10, "opsz" 20;
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+/* (beat the generic ".demo-song span" subtitle rule) */
+.gate .demo-song .demo-title-row { color: inherit; font-size: inherit; }
+.gate .demo-song .demo-pop { font-size: 17px; color: inherit; }
+.gate .demo-song .demo-pop-d { color: var(--l-ink); font-size: 16px; }
+
+
+/* "samppl'd" as a comic-burst sticker: peach burst, ink line, pink outer
+   ring (the comic "POW" shape in our colours), tilted, with a little wobble
+   on hover. */
+.gate .demo-song .demo-burst {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  padding: 9px 22px 10px 18px;
+  margin: -8px 0 -8px 2px;
+  transform: rotate(-5deg);
+  isolation: isolate;
+  color: inherit;
+  font-size: inherit;
+  transition: transform 0.3s var(--spring);
+}
+.gate .demo-song .demo-burst .burst-bg {
+  position: absolute;
+  inset: -4px -6px;
+  width: calc(100% + 12px);
+  height: calc(100% + 8px);
+  z-index: -1;
+  overflow: visible;
+  filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.35));
+}
+.gate .demo-song .demo-burst .demo-pop { font-size: 16px; filter: none; }
+.gate .demo-song .demo-burst .demo-pop i { -webkit-text-stroke: 0.18em #1B0F45; }
+.gate .demo-song .demo-burst .demo-pop-d { color: #1B0F45; font-size: 15px; margin-left: -1px; font-variation-settings: "wght" 760, "ROND" 60, "opsz" 20; }
+@media (hover: hover) {
+  .gate .demo-song .demo-burst:hover { transform: rotate(3deg) scale(1.06); }
+}
+
+/* hero song cards: the little key maps light in the pop colours, muted */
+.hf-marks i.on:nth-child(6n+1) { background: color-mix(in srgb, #FF5FA8 62%, #26262E); }
+.hf-marks i.on:nth-child(6n+2) { background: color-mix(in srgb, #FF9A2E 62%, #26262E); }
+.hf-marks i.on:nth-child(6n+3) { background: color-mix(in srgb, #FFD93D 62%, #26262E); }
+.hf-marks i.on:nth-child(6n+4) { background: color-mix(in srgb, #8BEA3A 62%, #26262E); }
+.hf-marks i.on:nth-child(6n+5) { background: color-mix(in srgb, #45D7FF 62%, #26262E); }
+.hf-marks i.on:nth-child(6n)   { background: color-mix(in srgb, #FFC9A8 62%, #26262E); }
+.gate .demo-song .demo-burst { padding: 13px 30px 14px 26px; margin: -12px -6px -12px 0; }
+.gate .demo-song .demo-burst .demo-pop { font-size: 15px; }
+.gate .demo-song .demo-burst .demo-pop-d { font-size: 14px; }
+
+/* Supercharge in the logo colours (no more flat peach):
+   - each key-map mark flashes its own pop colour, left to right
+   - each card's ring takes a pop colour (cycling card to card)
+   - the light sweep is a neutral white shine */
+.hf-marks i:nth-child(6n+1) { --mc: #FF5FA8; }
+.hf-marks i:nth-child(6n+2) { --mc: #FF9A2E; }
+.hf-marks i:nth-child(6n+3) { --mc: #FFD93D; }
+.hf-marks i:nth-child(6n+4) { --mc: #8BEA3A; }
+.hf-marks i:nth-child(6n+5) { --mc: #45D7FF; }
+.hf-marks i:nth-child(6n)   { --mc: #FFC9A8; }
+@keyframes hf-mark {
+  0%   { background: rgba(255, 255, 255, 0.12); height: 8px; }
+  35%  { background: var(--mc); height: 14px; }
+  100% { background: rgba(255, 255, 255, 0.12); height: 8px; }
+}
+@keyframes hf-mark-on {
+  0%, 100% { background: color-mix(in srgb, var(--mc) 62%, #26262E); height: 14px; }
+  35%      { background: var(--mc); height: 16px; }
+}
+
+.hf-card:nth-child(6n+1) { --ring: #FF5FA8; }
+.hf-card:nth-child(6n+2) { --ring: #45D7FF; }
+.hf-card:nth-child(6n+3) { --ring: #FFD93D; }
+.hf-card:nth-child(6n+4) { --ring: #8BEA3A; }
+.hf-card:nth-child(6n+5) { --ring: #FF9A2E; }
+.hf-card:nth-child(6n)   { --ring: #FFC9A8; }
+@keyframes hf-charge {
+  0%   { scale: 1;    opacity: var(--o, 0.55); box-shadow: inset 0 0 0 1px var(--l-line), 0 18px 40px -18px rgba(0, 0, 0, 0.8); }
+  18%  { scale: 1.09; opacity: 1;    box-shadow: inset 0 0 0 2px var(--ring), 0 0 0 4px color-mix(in srgb, var(--ring) 45%, transparent), 0 0 42px 4px color-mix(in srgb, var(--ring) 35%, transparent); }
+  45%  { scale: 1.03; opacity: 1;    box-shadow: inset 0 0 0 2px var(--ring), 0 0 0 2px color-mix(in srgb, var(--ring) 28%, transparent), 0 0 30px 2px color-mix(in srgb, var(--ring) 22%, transparent); }
+  100% { scale: 1;    opacity: var(--o, 0.55); box-shadow: inset 0 0 0 1px var(--l-line), 0 18px 40px -18px rgba(0, 0, 0, 0.8); }
+}
+.hf-card::after { background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, 0.32) 50%, transparent 65%); background-size: 260% 100%; background-position: 130% 0; }
+
+/* ==========================================================================
+   Phones: a balanced first screen. The message sits centred between the top
+   row of cards and the bottom pair, with even breathing room above and
+   below; a smaller headline with proper side margins; the two buttons side
+   by side.
+   ========================================================================== */
+@media (max-width: 560px) {
+  .gate .l-hero {
+    justify-content: center;
+    padding: 188px 24px 104px;
+  }
+  .gate .gate-title {
+    margin-bottom: 18px;
+    font-size: clamp(34px, 10.6vw, 44px);
+    line-height: 0.98;
+  }
+  .gate .gate-sub {
+    max-width: 330px;
+    font-size: 16px;
+    line-height: 1.5;
+  }
+  .gate .l-cta { margin-top: 28px; }
+  .l-cta-row {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    justify-content: center;
+    gap: 10px;
+    width: auto;
+  }
+  .gate .btn-vermilion,
+  .l-btn-2 {
+    width: auto;
+    height: 48px;
+    padding: 0 20px;
+    font-size: 15px;
+  }
+  .gate .btn-vermilion .ico { width: 15px; height: 15px; }
+}
+/* very narrow phones: stack the buttons again */
+@media (max-width: 350px) {
+  .l-cta-row { flex-direction: column; }
+}
+/* touch screens: no hover play badge stuck on a card */
+@media (hover: none) {
+  .hf-play { display: none; }
+}
+/* phones: size the hero to its content so the gaps around the message are
+   the same on short and tall screens (~56px above and below) */
+@media (max-width: 560px) {
+  .gate .l-hero {
+    min-height: 0;
+    justify-content: flex-start;
+    padding: 234px 24px 158px;
+  }
+  .hf-c { top: auto; bottom: 14px; }
+  .hf-f { top: auto; bottom: 18px; }
+}
+/* an older phone rule hides every span in the song header (meant for the
+   subtitle); keep the title row and its sticker visible */
+@media (max-width: 560px) {
+  .gate .demo-song .demo-title-row { display: inline-flex; }
+  .gate .demo-song .demo-burst { display: inline-flex; }
+  .gate .demo-song .demo-burst .brand-pop { display: inline-flex; }
+  .gate .demo-song .demo-burst .demo-pop-d { display: inline; }
+}
+
+/* ==========================================================================
+   Mobile spacing system (phones, <= 560px). One scale for the whole page:
+     gutters 20px · between sections ~64px · heading -> content 24px
+     cards: 20px padding, 12px apart · footer links as a 2x2 grid
+   ========================================================================== */
+@media (max-width: 560px) {
+  /* sections share the same side gutters */
+  .gate .l-sec,
+  .gate .l-closing,
+  .l-footer-inner,
+  .gate .l-footer-legal { padding-left: 20px; padding-right: 20px; }
+
+  /* demo: one frame, not three, so the keyboard gets the width */
+  .gate .l-demo-sec { padding-top: 28px; }
+  .gate .l-demo-shell { padding: 0; background: none; box-shadow: none; border-radius: 0; }
+  .gate .demo-card { padding: 16px; border-radius: 20px; box-shadow: inset 0 0 0 1px var(--l-line); }
+  .gate .demo-head { gap: 12px; margin-bottom: 14px; }
+  .gate .demo-tl { margin-bottom: 14px; }
+  .demo-foot-bar { padding: 12px 4px 0; }
+
+  /* features: heading close to its cards, cards evenly spaced */
+  .gate #features { padding-top: 64px; }
+  .gate .l-feat-title { margin-bottom: 24px; font-size: 36px; }
+  .gate .l-bento { gap: 12px; }
+  .gate .b-card { padding: 20px; border-radius: 20px; }
+  .b-card-top h3 { font-size: 20px; }
+  .b-card-top p { font-size: 15px; }
+  .gate .hold-stage, .gate .shuffle-stage, .gate .seq-stage { margin-top: 16px; }
+  .gate .mini-songs, .gate .link-visual { margin-top: 16px; }
+
+  /* closing: same rhythm as everything else */
+  .gate .l-closing { margin-top: 0; padding-top: 64px; padding-bottom: 48px; gap: 24px; }
+  .gate .l-big { font-size: 36px; }
+
+  /* footer: links in a neat 2x2 grid, the big logo closer, room for the
+     phone's home bar at the very bottom */
+  .gate .l-footer-row { padding-top: 24px; align-items: flex-start; }
+  .gate .l-footer-links { display: grid; grid-template-columns: repeat(2, max-content); gap: 10px 32px; }
+  .gate .l-footer-links a, .gate .l-footer-links button { padding: 2px 0; font-size: 15px; }
+  .l-footer-stage { min-height: 0; padding-top: 40px; padding-bottom: 16px; }
+  .gate .l-footer-legal { padding-top: 8px; padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)); gap: 4px; }
+}
+@media (max-width: 560px) { .gate .l-demo-sec { padding-top: 44px; } }
+
+/* phones: "Play it. Record it." on one line, "Send it." on the next, and
+   the heading sits the same distance from the demo as everything else */
+@media (max-width: 560px) {
+  .gate .l-feat-title .ft-line { display: block; }
+  .gate .l-feat-title { font-size: 34px; line-height: 1.02; }
+  .gate #features { padding-top: 48px; }
+  .gate .demo-foot-bar { padding-top: 14px; }
+}
+
+/* ==========================================================================
+   Phone demo card: room to breathe. Even 16px rhythm inside; the sticker
+   slapped on the card's top corner instead of squeezing the title row; a
+   slimmer timeline; keys taller than wide-ish with clear gaps and centred
+   letters so the keyboard reads as keys, not crumbs.
+   ========================================================================== */
+@media (max-width: 560px) {
+  .gate .demo-card { position: relative; padding: 18px 14px 16px; overflow: visible; }
+  .gate .demo-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
+  .gate .demo-thumb { width: 56px; height: 36px; }
+  .gate .demo-song { min-width: 0; flex: 1; }
+  .gate .demo-song b { font-size: 17px; }
+  .gate .demo-play { order: 3; width: 100%; height: 46px; margin: 2px 0 0; justify-content: center; font-size: 15px; }
+
+  /* the sticker sits on the card's corner, tilted, half off the edge */
+  .gate .demo-song .demo-burst {
+    position: absolute;
+    top: -20px;
+    right: -6px;
+    margin: 0;
+    transform: rotate(8deg);
+    z-index: 3;
+  }
+
+  .gate .demo-tl { height: 28px; margin-bottom: 18px; border-radius: 10px; }
+  .gate .demo-tl i { top: 8px; bottom: 8px; }
+  .gate .demo-tl i.is-on { top: 4px; bottom: 4px; }
+
+  .gate .demo-board { --gap: 5px; }
+  .gate .demo-key {
+    height: calc(var(--k) * 1.12);
+    border-radius: 7px;
+    display: grid;
+    place-items: center;
+  }
+  .gate .demo-key span {
+    position: static;
+    font-size: 11px;
+    line-height: 1;
+  }
+  .demo-foot-bar { padding-top: 14px; }
+}
+
+
+/* less space above "Play it. Record it. Send it." */
+.gate #features { padding-top: clamp(48px, 7vh, 80px); }
+@media (max-width: 760px) {
+  .gate .l-feat-title .ft-line { display: block; }
+}
+@media (max-width: 560px) {
+  .gate #features { padding-top: 32px; }
+}
+
+/* Hero headline: "Turn any song into" a size smaller (about 84%), while the
+   word below (logo / "a drum kit." / "an instrument.") keeps its size;
+   a little more air between the two lines. */
+.gate .gate-title { font-size: clamp(39px, min(7.06vw, 11.34svh), 101px); }
+.gate .gate-title .hero-rot { font-size: 1.19em; margin-top: 0.1em; }
+@media (max-width: 560px) {
+  .gate .gate-title { font-size: clamp(29px, 8.9vw, 37px); }
+}
+
+/* the gap from the last card to "Your next samppl..." matches the gap from
+   the demo to "Play it. Record it. Send it." */
+.gate .l-closing { margin-top: 0; padding-top: clamp(48px, 7vh, 80px); }
+@media (max-width: 560px) {
+  .gate .l-closing { padding-top: 32px; }
+}

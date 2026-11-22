@@ -1,0 +1,43 @@
+{
+  // YT-KEYS on Cloudflare: the Worker serves the site from ./public and
+  // answers /api/* (accounts + saved beats) backed by a D1 database.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ytkeys",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-01-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "none",
+    // The Worker sees the page itself (to mark it as landing vs app and to
+    // redirect www / workers.dev), the API and share links. Everything else
+    // (css, js, fonts, privacy page) is served straight from the files.
+    "run_worker_first": ["/", "/index.html", "/api/*", "/b/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ytkeys",
+      "database_id": "217449fc-d6f6-4ef2-8858-f2a6055965fa",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // samppl.space = landing page, app.samppl.space = the app,
+  // www.samppl.space -> samppl.space. HTTPS certificates are automatic.
+  // Keep the old address alive so old links redirect to app.samppl.space.
+  "workers_dev": true,
+  "routes": [
+    { "pattern": "samppl.space", "custom_domain": true },
+    { "pattern": "app.samppl.space", "custom_domain": true },
+    { "pattern": "www.samppl.space", "custom_domain": true }
+  ],
+  "vars": {
+    "SITE_HOST": "samppl.space",
+    "APP_HOST": "app.samppl.space",
+    // Public values. Secrets (GOOGLE_CLIENT_SECRET, RESEND_API_KEY) are set
+    // with `npx wrangler secret put NAME`, never written here.
+    "GOOGLE_CLIENT_ID": "316599352328-tg93fifn97uifkac9l3cup7e0ql2sqi3.apps.googleusercontent.com",
+    "EMAIL_FROM": ""
+  },
+  "observability": { "enabled": true }
+}

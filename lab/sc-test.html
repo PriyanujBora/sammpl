@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SoundCloud voice test</title>
+<style>
+  body { background:#0B0B0D; color:#F3F3EF; font:14px/1.5 system-ui, sans-serif; padding:20px; }
+  button { font:inherit; padding:8px 14px; border-radius:10px; border:0; background:#F3F3EF; color:#0B0B0D; cursor:pointer; }
+  .voices { position:fixed; left:-9999px; top:0; }
+  .voices iframe { width:320px; height:166px; }
+  #visible iframe { width:100%; max-width:560px; height:166px; border:0; }
+  pre { background:#141518; padding:12px; border-radius:10px; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<h3>SoundCloud voice test (lab, local only)</h3>
+<p>Click once to unlock audio, then the test runs by itself.</p>
+<button id="go">Start test</button>
+<div id="visible"></div>
+<div class="voices" id="voices"></div>
+<pre id="out">waiting…</pre>
+<script src="https://w.soundcloud.com/player/api.js"></script>
+<script>
+(function () {
+  const TRACK = new URLSearchParams(location.search).get('url') || 'https://soundcloud.com/forss/flickermood';
+  const N = 5;
+  const out = document.getElementById('out');
+  const log = (...a) => { out.textContent += '\n' + a.join(' '); };
+  const widgets = [];
+  const now = () => performance.now();
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+
+  function make(i) {
+    const f = document.createElement('iframe');
+    f.allow = 'autoplay';
+    f.src = 'https://w.soundcloud.com/player/?url=' + encodeURIComponent(TRACK) +
+      '&auto_play=false&visual=false&show_comments=false&hide_related=true&show_teaser=false';
+    (i === 0 ? document.getElementById('visible') : document.getElementById('voices')).appendChild(f);
+    const w = SC.Widget(f);
+    const v = { i, w, ready: false, playing: false, onPlay: null };
+    w.bind(SC.Widget.Events.READY, () => { v.ready = true; });
+    w.bind(SC.Widget.Events.PLAY, () => { v.playing = true; if (v.onPlay) { const f2 = v.onPlay; v.onPlay = null; f2(); } });
+    w.bind(SC.Widget.Events.PAUSE, () => { v.playing = false; });
+    w.bind(SC.Widget.Events.ERROR, () => log('voice', i, 'ERROR'));
+    widgets.push(v);
+  }
+  for (let i = 0; i < N; i++) make(i);
+
+  const getPos = w => new Promise(r => w.getPosition(r));
+  const getDur = w => new Promise(r => w.getDuration(r));
+
+  // Time from seek+play until audio is really moving (PLAY event, then position advancing).
+  async function hit(v, ms) {
+    const t0 = now();
+    let playEvt = null;
+    const gotPlay = new Promise(r => { v.onPlay = () => { playEvt = now() - t0; r(); }; });
+    v.w.seekTo(ms);
+    v.w.play();
+    await Promise.race([gotPlay, wait(4000)]);
+    // confirm position advances past the target
+    let moving = null;
+    for (let k = 0; k < 80; k++) {
+      const p = await getPos(v.w);
+      if (p > ms + 30) { moving = now() - t0; break; }
+      await wait(15);
+    }
+    await wait(150);
+    v.w.pause();
+    await wait(250);
+    return { play: playEvt === null ? 'none' : Math.round(playEvt), moving: moving === null ? 'none' : Math.round(moving) };
+  }
+
+  document.getElementById('go').addEventListener('click', async () => {
+    out.textContent = 'unlocking…';
+    // Gesture: start each widget briefly, muted, so later starts are allowed.
+    widgets.forEach(v => { v.w.setVolume(0); v.w.play(); });
+    await wait(1200);
+    widgets.forEach(v => { v.w.pause(); v.w.setVolume(100); });
+    await wait(600);
+    const ready = widgets.filter(v => v.ready).length;
+    const dur = await getDur(widgets[0].w);
+    log('ready voices:', ready + '/' + N, ' track ms:', dur);
+    if (!dur) { log('no duration — track not embeddable?'); return; }
+    const spots = [0.2, 0.45, 0.7, 0.3, 0.85].map(f => Math.round(dur * f));
+    log('\n-- cold hits (each voice, new spot) --');
+    for (let i = 0; i < N; i++) { const r = await hit(widgets[i], spots[i]); log('voice', i, 'spot', spots[i], '→ PLAY', r.play, 'ms, moving', r.moving, 'ms'); }
+    log('\n-- repeat hits (same voice, same spot) --');
+    for (let i = 0; i < N; i++) { const r = await hit(widgets[i], spots[i]); log('voice', i, 'spot', spots[i], '→ PLAY', r.play, 'ms, moving', r.moving, 'ms'); }
+    log('\n-- parked: seek while paused, wait 800ms, then play --');
+    for (let i = 0; i < N; i++) {
+      const v = widgets[i]; const ms = spots[(i + 2) % N];
+      v.w.seekTo(ms); await wait(800);
+      const t0 = now(); let pe = null;
+      const gp = new Promise(r => { v.onPlay = () => { pe = now() - t0; r(); }; });
+      v.w.play(); await Promise.race([gp, wait(4000)]);
+      let moving = null; for (let k = 0; k < 80; k++) { const p = await getPos(v.w); if (p > ms + 30) { moving = now() - t0; break; } await wait(15); }
+      await wait(150); v.w.pause(); await wait(250);
+      log('voice', i, 'parked at', ms, '→ PLAY', pe === null ? 'none' : Math.round(pe), 'ms, moving', moving === null ? 'none' : Math.round(moving), 'ms');
+    }
+    log('\ndone');
+    window.__scDone = true;
+  });
+})();
+</script>
+</body>
+</html>

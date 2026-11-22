@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+
+# Wrangler: local database, build cache and temp files
+.wrangler/
+
+# Local secrets and settings (never commit these)
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+
+# Claude Code: personal settings (shared .claude/launch.json stays in)
+.claude/settings.local.json
+
+# Development screenshots
+screenshots/
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+
+# Docs: only README.md goes to git for now (the other .md files stay local)
+*.md
+!/README.md

@@ -1,0 +1,756 @@
+/* samppl Worker
+   Serves the static site from ./public and a small JSON API under /api:
+
+     GET    /api/me                       who's signed in + which sign-in options exist
+     POST   /api/me/username              pick a username (first sign-in)
+     GET    /api/auth/google              start Google sign-in
+     GET    /api/auth/google/callback     Google sends people back here
+     POST   /api/auth/email               email a one-time sign-in link
+     GET    /api/auth/email/verify        the link in the email (shows a "finish" page)
+     POST   /api/auth/email/verify        consumes the link, starts a session
+     POST   /api/auth/dev                 local testing only (DEV_LOGIN=1 on localhost)
+     POST   /api/auth/logout
+     GET    /api/search?q=                song search (needs YOUTUBE_API_KEY)
+     GET    /api/resolve?u=               where an on.soundcloud.com short link points
+     POST   /api/share                    save a layout (+ beat) and get a short link
+     GET    /api/share/:id                read a shared layout (the landing demo uses this)
+     GET    /b/:id                        the app, opened on a shared layout (with link preview)
+     GET    /api/beats                    your saved beats
+     PUT    /api/beats                    save / update beats (batch)
+     PATCH  /api/beats/:id                rename
+     DELETE /api/beats/:id
+
+   Sessions: random token in an HttpOnly cookie; only its SHA-256 is stored.
+   State-changing requests must come from this site (Origin check +
+   SameSite=Lax cookies). */
+
+const SESSION_COOKIE = 'ytk_session';
+const OAUTH_COOKIE = 'ytk_oauth';
+const SESSION_DAYS = 60;
+const LINK_MINUTES = 15;
+const HOUR = 3600 * 1000;
+const DAY = 24 * HOUR;
+const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
+const BEAT_ID_RE = /^[A-Za-z0-9_-]{6,24}$/;
+const VIDEO_RE = /^[A-Za-z0-9_-]{11}$/;
+// A saved song is a YouTube id or "sc:artist/track" (private links keep "/s-…").
+const SONG_RE = /^(?:[A-Za-z0-9_-]{11}|sc:[a-z0-9_-]+\/[a-z0-9_-]+(?:\/s-[A-Za-z0-9]+)?)$/;
+const ART_RE = /^https:\/\/[a-z0-9.-]*sndcdn\.com\/[^\s"'<>]{1,300}$/;
+const TAKE_RE = /^[0-9a-z.,]{1,8000}$/;
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
+const LENGTHS = [0, 0.25, 0.5, 1, 2];
+const MAX_BEATS_PER_USER = 1000;
+const MAX_BATCH = 200;
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const routed = await routeByHost(request, env, url);
+    if (routed) return routed;
+    const shareMatch = url.pathname.match(/^\/b\/([A-Za-z0-9]{6,16})\/?$/);
+    if (shareMatch && (request.method === 'GET' || request.method === 'HEAD')) {
+      try { return await sharePage(request, env, url, shareMatch[1], ctx); }
+      catch (err) { console.error('share page error', err && err.stack ? err.stack : err); return env.ASSETS.fetch(new Request(new URL('/', url), request)); }
+    }
+    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    try {
+      return await route(request, env, url);
+    } catch (err) {
+      console.error('api error', url.pathname, err && err.stack ? err.stack : err);
+      return json({ error: 'server_error' }, 500);
+    }
+  }
+};
+
+/* Addresses (set in wrangler.jsonc vars):
+     SITE_HOST (samppl.space)      landing page only; its buttons open the app
+     APP_HOST  (app.samppl.space)  the app, with a short start screen
+     www.SITE_HOST                 -> SITE_HOST
+     *.workers.dev                 -> APP_HOST (old address)
+   Anywhere else (localhost) the page is the full landing + app, as before. */
+function markPage(response, mode, appUrl) {
+  return new HTMLRewriter()
+    .on('html', {
+      element(e) {
+        e.setAttribute('data-site', mode);
+        if (appUrl) e.setAttribute('data-app-url', appUrl);
+      }
+    })
+    .transform(response);
+}
+
+async function routeByHost(request, env, url) {
+  const site = env.SITE_HOST;
+  const app = env.APP_HOST;
+  if (!site || !app) return null;
+  const host = url.hostname;
+  const isPage = url.pathname === '/' || url.pathname === '/index.html';
+  if (host === 'www.' + site) return Response.redirect('https://' + site + url.pathname + url.search, 301);
+  if (host.endsWith('.workers.dev')) return Response.redirect('https://' + app + url.pathname + url.search, 301);
+  if (host === site) {
+    if (url.pathname.startsWith('/b/')) return Response.redirect('https://' + app + url.pathname, 301);
+    if (url.pathname.startsWith('/api/share/') && request.method === 'GET') return null; // landing demo
+    if (url.pathname.startsWith('/api/')) return json({ error: 'not_found' }, 404);
+    if (isPage) return markPage(await env.ASSETS.fetch(request), 'landing', 'https://' + app + '/');
+    return null;
+  }
+  if (host === app && isPage) return markPage(await env.ASSETS.fetch(request), 'app');
+  return null;
+}
+
+async function route(request, env, url) {
+  const path = url.pathname;
+  const method = request.method;
+
+  if (method !== 'GET' && method !== 'HEAD' && !sameOrigin(request, url)) {
+    return json({ error: 'bad_origin' }, 403);
+  }
+  const len = Number(request.headers.get('Content-Length') || 0);
+  if (len > 1024 * 1024) return json({ error: 'too_large' }, 413);
+
+  if (path === '/api/me' && method === 'GET') return getMe(request, env);
+  if (path === '/api/me/username' && method === 'POST') return setUsername(request, env);
+  if (path === '/api/auth/google' && method === 'GET') return googleStart(request, env, url);
+  if (path === '/api/auth/google/callback' && method === 'GET') return googleCallback(request, env, url);
+  if (path === '/api/auth/email' && method === 'POST') return emailStart(request, env, url);
+  if (path === '/api/auth/email/verify' && method === 'GET') return emailVerifyPage(url);
+  if (path === '/api/auth/email/verify' && method === 'POST') return emailVerify(request, env, url);
+  if (path === '/api/auth/dev' && method === 'POST') return devLogin(request, env, url);
+  if (path === '/api/auth/logout' && method === 'POST') return logout(request, env, url);
+  if (path === '/api/search' && method === 'GET') return search(request, env, url);
+  if (path === '/api/resolve' && method === 'GET') return resolveShortLink(url);
+  if (path === '/api/share' && method === 'POST') return createShare(request, env, url);
+  const shareRead = path.match(/^\/api\/share\/([A-Za-z0-9]{6,16})$/);
+  if (shareRead && method === 'GET') return readShare(env, shareRead[1]);
+  if (path === '/api/beats' && method === 'GET') return listBeats(request, env);
+  if (path === '/api/beats' && method === 'PUT') return saveBeats(request, env);
+
+  const m = path.match(/^\/api\/beats\/([A-Za-z0-9_-]{6,24})$/);
+  if (m && method === 'PATCH') return renameBeat(request, env, m[1]);
+  if (m && method === 'DELETE') return deleteBeat(request, env, m[1]);
+
+  return json({ error: 'not_found' }, 404);
+}
+
+/* ------------------------------------------------------------------ helpers */
+
+function json(data, status = 200, cookies = []) {
+  const headers = new Headers({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  cookies.forEach(c => headers.append('Set-Cookie', c));
+  return new Response(JSON.stringify(data), { status, headers });
+}
+
+function redirect(location, cookies = [], status = 302) {
+  const headers = new Headers({ Location: location, 'Cache-Control': 'no-store' });
+  cookies.forEach(c => headers.append('Set-Cookie', c));
+  return new Response(null, { status, headers });
+}
+
+function sameOrigin(request, url) {
+  const origin = request.headers.get('Origin');
+  return !!origin && origin === url.origin;
+}
+
+async function readJson(request) {
+  try { return await request.json(); } catch { return null; }
+}
+
+function b64url(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function randomToken(bytes = 32) {
+  const a = new Uint8Array(bytes);
+  crypto.getRandomValues(a);
+  return b64url(a);
+}
+
+async function sha256(text) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return b64url(new Uint8Array(digest));
+}
+
+function readCookie(request, name) {
+  const header = request.headers.get('Cookie') || '';
+  for (const part of header.split(/;\s*/)) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i) === name) {
+      try { return decodeURIComponent(part.slice(i + 1)); } catch { return null; }
+    }
+  }
+  return null;
+}
+
+function setCookie(url, name, value, maxAgeSeconds) {
+  const secure = url.protocol === 'https:' ? '; Secure' : '';
+  return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure}`;
+}
+
+function clearCookie(url, name) { return setCookie(url, name, '', 0); }
+
+function clampInt(value, min, max) {
+  const n = Math.round(Number(value));
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : min;
+}
+
+function isLocal(url) {
+  return url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]';
+}
+
+function providers(env) {
+  const dev = env.DEV_LOGIN === '1';
+  return {
+    google: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
+    email: !!(env.RESEND_API_KEY && env.EMAIL_FROM) || dev,
+    dev
+  };
+}
+
+/* ------------------------------------------------------------------ users + sessions */
+
+async function currentUser(request, env) {
+  const token = readCookie(request, SESSION_COOKIE);
+  if (!token) return null;
+  const id = await sha256(token);
+  return env.DB.prepare(
+    `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.id = ?1 AND s.expires_at > ?2`
+  ).bind(id, Date.now()).first();
+}
+
+async function startSession(env, url, userId) {
+  const token = randomToken(32);
+  const now = Date.now();
+  await env.DB.prepare('INSERT INTO sessions (id, user_id, created_at, expires_at) VALUES (?1, ?2, ?3, ?4)')
+    .bind(await sha256(token), userId, now, now + SESSION_DAYS * DAY).run();
+  // Housekeeping: drop this user's expired sessions.
+  await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?1 AND expires_at <= ?2').bind(userId, now).run();
+  return setCookie(url, SESSION_COOKIE, token, SESSION_DAYS * 24 * 3600);
+}
+
+function suggestUsername(user) {
+  const base = String(user.display || user.email || '').split('@')[0].split(/\s+/)[0];
+  let name = base.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 20);
+  if (name.length < 3) name = (name + 'beats').slice(0, 8);
+  return name;
+}
+
+function publicUser(user) {
+  return {
+    id: user.id,
+    username: user.username || null,
+    email: user.email || null,
+    suggested: user.username ? null : suggestUsername(user)
+  };
+}
+
+async function findOrCreateByEmail(env, email, display) {
+  const existing = await env.DB.prepare('SELECT * FROM users WHERE email = ?1').bind(email).first();
+  if (existing) return existing;
+  const user = { id: randomToken(12), email, display: display || null, created_at: Date.now() };
+  await env.DB.prepare('INSERT INTO users (id, email, display, created_at) VALUES (?1, ?2, ?3, ?4)')
+    .bind(user.id, user.email, user.display, user.created_at).run();
+  return user;
+}
+
+async function getMe(request, env) {
+  const user = await currentUser(request, env);
+  return json({ user: user ? publicUser(user) : null, providers: providers(env) });
+}
+
+async function setUsername(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: 'signed_out' }, 401);
+  const body = await readJson(request);
+  const name = String((body && body.username) || '').toLowerCase();
+  if (!USERNAME_RE.test(name)) return json({ error: 'invalid' }, 400);
+  try {
+    await env.DB.prepare('UPDATE users SET username = ?1 WHERE id = ?2').bind(name, user.id).run();
+  } catch (err) {
+    if (/UNIQUE/i.test(String(err && err.message))) return json({ error: 'taken' }, 409);
+    throw err;
+  }
+  return json({ user: publicUser({ ...user, username: name }) });
+}
+
+async function logout(request, env, url) {
+  const token = readCookie(request, SESSION_COOKIE);
+  if (token) await env.DB.prepare('DELETE FROM sessions WHERE id = ?1').bind(await sha256(token)).run();
+  return json({ ok: true }, 200, [clearCookie(url, SESSION_COOKIE)]);
+}
+
+/* ------------------------------------------------------------------ Google */
+
+async function googleStart(request, env, url) {
+  if (!providers(env).google) return redirect('/?auth_error=google_off');
+  const state = randomToken(16);
+  const verifier = randomToken(32);
+  const challenge = b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
+  const params = new URLSearchParams({
+    client_id: env.GOOGLE_CLIENT_ID,
+    redirect_uri: url.origin + '/api/auth/google/callback',
+    response_type: 'code',
+    scope: 'openid email profile',
+    state,
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+    prompt: 'select_account'
+  });
+  return redirect('https://accounts.google.com/o/oauth2/v2/auth?' + params, [
+    setCookie(url, OAUTH_COOKIE, state + '.' + verifier, 600)
+  ]);
+}
+
+async function googleCallback(request, env, url) {
+  const clear = clearCookie(url, OAUTH_COOKIE);
+  const fail = code => redirect('/?auth_error=' + code, [clear]);
+  if (url.searchParams.get('error')) return fail('cancelled');
+
+  const saved = (readCookie(request, OAUTH_COOKIE) || '').split('.');
+  const code = url.searchParams.get('code');
+  if (saved.length !== 2 || !code || url.searchParams.get('state') !== saved[0]) return fail('google');
+
+  const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      code,
+      client_id: env.GOOGLE_CLIENT_ID,
+      client_secret: env.GOOGLE_CLIENT_SECRET,
+      redirect_uri: url.origin + '/api/auth/google/callback',
+      grant_type: 'authorization_code',
+      code_verifier: saved[1]
+    })
+  });
+  const tokens = await tokenRes.json().catch(() => ({}));
+  if (!tokenRes.ok || !tokens.access_token) return fail('google');
+
+  const infoRes = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
+    headers: { Authorization: 'Bearer ' + tokens.access_token }
+  });
+  const info = await infoRes.json().catch(() => ({}));
+  if (!infoRes.ok || !info.sub) return fail('google');
+
+  const email = info.email && info.email_verified ? String(info.email).toLowerCase() : null;
+  const display = info.given_name || info.name || null;
+  let user = await env.DB.prepare('SELECT * FROM users WHERE google_sub = ?1').bind(info.sub).first();
+  if (!user && email) {
+    user = await env.DB.prepare('SELECT * FROM users WHERE email = ?1').bind(email).first();
+    if (user) await env.DB.prepare('UPDATE users SET google_sub = ?1, display = COALESCE(display, ?2) WHERE id = ?3')
+      .bind(info.sub, display, user.id).run();
+  }
+  if (!user) {
+    user = { id: randomToken(12), email, google_sub: info.sub, display, created_at: Date.now() };
+    await env.DB.prepare('INSERT INTO users (id, email, google_sub, display, created_at) VALUES (?1, ?2, ?3, ?4, ?5)')
+      .bind(user.id, user.email, user.google_sub, user.display, user.created_at).run();
+  }
+  return redirect('/?signed_in=1', [await startSession(env, url, user.id), clear]);
+}
+
+/* ------------------------------------------------------------------ email link */
+
+async function emailStart(request, env, url) {
+  const p = providers(env);
+  if (!p.email) return json({ error: 'email_off' }, 400);
+  const body = await readJson(request);
+  const email = String((body && body.email) || '').trim().toLowerCase();
+  if (!EMAIL_RE.test(email)) return json({ error: 'invalid_email' }, 400);
+
+  const now = Date.now();
+  const ip = request.headers.get('CF-Connecting-IP') || '';
+  const perEmail = await env.DB.prepare('SELECT COUNT(*) AS n FROM login_tokens WHERE email = ?1 AND created_at > ?2')
+    .bind(email, now - HOUR).first();
+  const perIp = ip ? await env.DB.prepare('SELECT COUNT(*) AS n FROM login_tokens WHERE ip = ?1 AND created_at > ?2')
+    .bind(ip, now - HOUR).first() : { n: 0 };
+  if (perEmail.n >= 5 || perIp.n >= 20) return json({ error: 'rate_limited' }, 429);
+
+  const token = randomToken(32);
+  await env.DB.prepare('INSERT INTO login_tokens (id, email, ip, created_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5)')
+    .bind(await sha256(token), email, ip, now, now + LINK_MINUTES * 60 * 1000).run();
+  await env.DB.prepare('DELETE FROM login_tokens WHERE created_at < ?1').bind(now - DAY).run();
+
+  const link = url.origin + '/api/auth/email/verify?token=' + encodeURIComponent(token);
+  if (env.RESEND_API_KEY && env.EMAIL_FROM) {
+    const sent = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        from: env.EMAIL_FROM,
+        to: [email],
+        subject: 'Your samppl sign-in link',
+        text: `Sign in to samppl:\n\n${link}\n\nThe link works once and expires in ${LINK_MINUTES} minutes. If you didn't ask for it, ignore this email.`,
+        html: emailHtml(link)
+      })
+    });
+    if (!sent.ok) {
+      console.error('resend failed', sent.status, await sent.text().catch(() => ''));
+      return json({ error: 'email_failed' }, 502);
+    }
+    return json({ ok: true });
+  }
+  // DEV_LOGIN without an email sender: hand the link back for local testing.
+  console.log('[dev] sign-in link for', email, link);
+  return json({ ok: true, devLink: isLocal(url) ? link : undefined });
+}
+
+function emailHtml(link) {
+  return `<div style="font-family:system-ui,sans-serif;max-width:440px;margin:0 auto;padding:24px;color:#141518">
+  <p style="font-size:18px;font-weight:600;margin:0 0 12px">Sign in to samppl</p>
+  <p style="margin:0 0 20px;color:#555">Tap the button to finish signing in. It works once and expires in ${LINK_MINUTES} minutes.</p>
+  <p><a href="${link}" style="display:inline-block;padding:12px 20px;border-radius:12px;background:#0B0B0D;color:#fff;text-decoration:none;font-weight:600">Sign in</a></p>
+  <p style="margin:24px 0 0;color:#888;font-size:13px">If you didn't ask for this, you can ignore it.</p></div>`;
+}
+
+// Email scanners open links to check them, so the link shows a page that
+// submits a POST instead of signing in on GET.
+function emailVerifyPage(url) {
+  const token = (url.searchParams.get('token') || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 100);
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>Signing in… — samppl</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0B0B0D;color:#F3F3EF;font:16px/1.5 system-ui,sans-serif}
+form{text-align:center;padding:24px}p{color:#85878E;margin:0 0 20px}
+button{height:48px;padding:0 24px;border:0;border-radius:14px;background:#F3F3EF;color:#0B0B0D;font:600 16px system-ui,sans-serif;cursor:pointer}</style>
+</head><body><form method="POST" action="/api/auth/email/verify" id="f">
+<input type="hidden" name="token" value="${token}"><p>Finishing sign-in…</p>
+<button type="submit">Continue to samppl</button></form>
+<script>document.getElementById('f').submit()</script></body></html>`;
+  return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'same-origin' } });
+  // (Not no-referrer: that also makes the browser send "Origin: null" on the
+  // form POST, which the origin check rightly refuses.)
+}
+
+async function emailVerify(request, env, url) {
+  let token = '';
+  try { token = String((await request.formData()).get('token') || ''); } catch { token = ''; }
+  if (!token) return redirect('/?auth_error=link_expired', [], 303);
+  const id = await sha256(token);
+  const now = Date.now();
+  const row = await env.DB.prepare('SELECT * FROM login_tokens WHERE id = ?1 AND used_at IS NULL AND expires_at > ?2')
+    .bind(id, now).first();
+  if (!row) return redirect('/?auth_error=link_expired', [], 303);
+  const claimed = await env.DB.prepare('UPDATE login_tokens SET used_at = ?1 WHERE id = ?2 AND used_at IS NULL').bind(now, id).run();
+  if (!claimed.meta || claimed.meta.changes !== 1) return redirect('/?auth_error=link_expired', [], 303);
+  const user = await findOrCreateByEmail(env, row.email, null);
+  return redirect('/?signed_in=1', [await startSession(env, url, user.id)], 303);
+}
+
+async function devLogin(request, env, url) {
+  if (env.DEV_LOGIN !== '1' || !isLocal(url)) return json({ error: 'not_found' }, 404);
+  const body = await readJson(request);
+  const email = String((body && body.email) || '').trim().toLowerCase();
+  if (!EMAIL_RE.test(email)) return json({ error: 'invalid_email' }, 400);
+  const user = await findOrCreateByEmail(env, email, body.name || null);
+  return json({ user: publicUser(user) }, 200, [await startSession(env, url, user.id)]);
+}
+
+/* ------------------------------------------------------------------ search */
+
+// Song search for the box at the top. The YouTube Data API key stays here
+// (secret YOUTUBE_API_KEY), results are cached for 24 hours to save quota
+// (each search costs 100 of the default 10,000 daily units), and only this
+// site's own pages may call it.
+async function search(request, env, url) {
+  if (!env.YOUTUBE_API_KEY) return json({ error: 'search_off' }, 501);
+  const site = request.headers.get('Sec-Fetch-Site');
+  if (site && site !== 'same-origin') return json({ error: 'bad_origin' }, 403);
+  const q = String(url.searchParams.get('q') || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+  if (!q) return json({ results: [] });
+
+  const cacheKey = new Request('https://search-cache.ytkeys.internal/?q=' + encodeURIComponent(q.toLowerCase()));
+  const cache = caches.default;
+  const hit = await cache.match(cacheKey);
+  if (hit) return new Response(hit.body, hit);
+
+  const api = 'https://www.googleapis.com/youtube/v3/search?' + new URLSearchParams({
+    part: 'snippet', type: 'video', videoEmbeddable: 'true', maxResults: '8', q, key: env.YOUTUBE_API_KEY
+  });
+  const res = await fetch(api);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const reason = data && data.error && data.error.errors && data.error.errors[0] ? data.error.errors[0].reason : '';
+    console.error('youtube search failed', res.status, reason);
+    return json({ error: /quota|dailyLimit|rateLimit/i.test(reason) ? 'quota' : 'search_failed' }, 503);
+  }
+  const results = (Array.isArray(data.items) ? data.items : [])
+    .filter(it => it && it.id && VIDEO_RE.test(it.id.videoId || ''))
+    .map(it => {
+      const sn = it.snippet || {};
+      const thumb = sn.thumbnails && sn.thumbnails.medium ? sn.thumbnails.medium.url : '';
+      return { id: it.id.videoId, title: sn.title || '', channel: sn.channelTitle || '', thumb };
+    });
+  const response = json({ results });
+  response.headers.set('Cache-Control', 'public, max-age=86400');
+  await cache.put(cacheKey, response.clone());
+  response.headers.set('Cache-Control', 'no-store');
+  return response;
+}
+
+/* ------------------------------------------------------------------ short share links */
+
+// The same shape the app puts in long #s= links: song, title, layout,
+// sound length, 36 key times, optional beat (k) and SoundCloud artwork (a).
+function cleanShare(raw) {
+  if (!raw || typeof raw !== 'object' || raw.v !== 2) return null;
+  const id = String(raw.id || '');
+  if (!SONG_RE.test(id) || !Array.isArray(raw.p) || raw.p.length !== 36) return null;
+  const out = {
+    v: 2,
+    id,
+    t: String(raw.t || '').slice(0, 200),
+    n: Number(raw.n) === 16 ? 16 : 36,
+    l: LENGTHS.includes(Number(raw.l)) ? Number(raw.l) : 0,
+    p: raw.p.map(t => { t = Number(t); return Number.isFinite(t) && t >= 0 && t < 86400 ? Math.round(t * 100) / 100 : 0; })
+  };
+  if (raw.k !== undefined && raw.k !== null && raw.k !== '') {
+    const k = String(raw.k);
+    if (!TAKE_RE.test(k)) return null;
+    out.k = k;
+  }
+  if (raw.a && ART_RE.test(String(raw.a))) out.a = String(raw.a);
+  return out;
+}
+
+async function createShare(request, env, url) {
+  const body = await readJson(request);
+  const data = cleanShare(body && body.data);
+  if (!data) return json({ error: 'invalid' }, 400);
+  const payload = JSON.stringify(data);
+  if (payload.length > 12000) return json({ error: 'too_large' }, 413);
+  const user = await currentUser(request, env);
+  // Same content from the same person -> same short link.
+  const id = (await sha256(payload + '|' + (user ? user.id : ''))).replace(/[-_]/g, '').slice(0, 8);
+  const existing = await env.DB.prepare('SELECT id FROM shares WHERE id = ?1').bind(id).first();
+  if (!existing) {
+    const ip = request.headers.get('CF-Connecting-IP') || '';
+    const ipHash = ip ? (await sha256('share-ip|' + ip)).slice(0, 16) : '';
+    if (ipHash) {
+      const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM shares WHERE ip_hash = ?1 AND created_at > ?2')
+        .bind(ipHash, Date.now() - HOUR).first();
+      if (recent.n >= 60) return json({ error: 'rate_limited' }, 429);
+    }
+    await env.DB.prepare('INSERT OR IGNORE INTO shares (id, payload, user_id, ip_hash, created_at) VALUES (?1, ?2, ?3, ?4, ?5)')
+      .bind(id, payload, user ? user.id : null, ipHash || null, Date.now()).run();
+  }
+  return json({ id, url: url.origin + '/b/' + id });
+}
+
+async function readShare(env, id) {
+  const row = await env.DB.prepare(
+    'SELECT s.payload, u.username FROM shares s LEFT JOIN users u ON u.id = s.user_id WHERE s.id = ?1'
+  ).bind(id).first();
+  if (!row) return json({ error: 'not_found' }, 404);
+  return json({ data: JSON.parse(row.payload), by: row.username || null });
+}
+
+function escapeHtml(text) {
+  return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+// "Imogen Heap - Hide And Seek (Official Video)" -> "Imogen Heap - Hide And Seek"
+function cleanSongTitle(title) {
+  let t = String(title || '');
+  t = t.replace(/\s*[\(\[\{][^\)\]\}]*(official|video|audio|lyric|visuali[sz]er|hd|4k|remaster|m\/v|mv)[^\)\]\}]*[\)\]\}]/gi, '');
+  t = t.replace(/\s*[|｜].*$/, '');
+  t = t.replace(/\s+(official\s+(music\s+)?video|official\s+audio)\s*$/i, '');
+  return t.replace(/\s+/g, ' ').trim();
+}
+
+function shareSongName(title) {
+  const t = cleanSongTitle(title);
+  const parts = t.split(/\s+[-–—]\s+/);
+  const name = parts.length > 1 ? parts.slice(1).join(' - ') : t;
+  return (name || 'a song').slice(0, 80);
+}
+
+// The normal app page, plus: the shared layout for the app to open, and a
+// link preview (title, text, picture) for chat apps.
+async function sharePage(request, env, url, id, ctx) {
+  const page = await env.ASSETS.fetch(new Request(new URL('/', url), { method: 'GET', headers: request.headers }));
+  const row = await env.DB.prepare(
+    'SELECT s.payload, u.username FROM shares s LEFT JOIN users u ON u.id = s.user_id WHERE s.id = ?1'
+  ).bind(id).first();
+  if (!row) {
+    return new HTMLRewriter()
+      .on('head', { element(e) { e.append('<script>window.YTKEYS_SHARE_MISSING = true;</script>', { html: true }); } })
+      .transform(page);
+  }
+  if (ctx && ctx.waitUntil) ctx.waitUntil(env.DB.prepare('UPDATE shares SET views = views + 1 WHERE id = ?1').bind(id).run());
+
+  const data = JSON.parse(row.payload);
+  const who = row.username ? '@' + row.username : 'Someone';
+  const song = shareSongName(data.t);
+  const title = data.k ? `${who} shared a samppl, give it a go <3` : `“${song}”, ready to play on your keyboard`;
+  const desc = data.k ? `Made out of “${song}”. Tap to hear it, then make your own.`
+    : 'Every key on your keyboard is a moment in the song. Hold one to play it.';
+  const image = data.id.startsWith('sc:') ? (data.a || '') : 'https://i.ytimg.com/vi/' + data.id + '/hqdefault.jpg';
+  const pageUrl = url.origin + '/b/' + id;
+  const boot = JSON.stringify({ data, by: row.username || null })
+    .replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  const meta = [
+    `<meta property="og:title" content="${escapeHtml(title)}">`,
+    `<meta property="og:description" content="${escapeHtml(desc)}">`,
+    `<meta property="og:url" content="${escapeHtml(pageUrl)}">`,
+    `<meta property="og:type" content="website">`,
+    `<meta property="og:site_name" content="samppl">`,
+    image ? `<meta property="og:image" content="${escapeHtml(image)}">` : '',
+    `<meta name="twitter:card" content="${image ? 'summary_large_image' : 'summary'}">`,
+    `<meta name="twitter:title" content="${escapeHtml(title)}">`,
+    `<meta name="twitter:description" content="${escapeHtml(desc)}">`,
+    image ? `<meta name="twitter:image" content="${escapeHtml(image)}">` : '',
+    `<script>window.YTKEYS_SHARE = ${boot};</script>`
+  ].join('');
+
+  const out = new HTMLRewriter()
+    .on('html', { element(e) { if (env.APP_HOST && url.hostname === env.APP_HOST) e.setAttribute('data-site', 'app'); } })
+    .on('title', { element(e) { e.setInnerContent(title + ' · samppl'); } })
+    .on('meta[property^="og:"]', { element(e) { e.remove(); } })
+    .on('meta[name="description"]', { element(e) { e.setAttribute('content', desc); } })
+    .on('head', { element(e) { e.append(meta, { html: true }); } })
+    .transform(page);
+  const headers = new Headers(out.headers);
+  headers.set('Cache-Control', 'no-store');
+  return new Response(out.body, { status: 200, headers });
+}
+
+/* ------------------------------------------------------------------ SoundCloud short links */
+
+// on.soundcloud.com/<code> redirects to the real track page. Browsers can't
+// read a cross-site redirect, so the Worker follows it (SoundCloud hosts only).
+async function resolveShortLink(url) {
+  const u = String(url.searchParams.get('u') || '');
+  if (!/^https:\/\/on\.soundcloud\.com\/[A-Za-z0-9]{3,40}$/.test(u)) return json({ error: 'invalid' }, 400);
+  let next = u;
+  for (let hop = 0; hop < 4; hop++) {
+    const res = await fetch(next, { redirect: 'manual', headers: { 'User-Agent': 'samppl link resolver' } });
+    const loc = res.headers.get('Location');
+    if (!loc) break;
+    const target = new URL(loc, next);
+    if (!/(^|\.)soundcloud\.com$/.test(target.hostname)) return json({ error: 'invalid' }, 400);
+    next = target.toString();
+    if (target.hostname !== 'on.soundcloud.com') break;
+  }
+  if (!/^https:\/\/(www\.|m\.)?soundcloud\.com\//.test(next)) return json({ error: 'not_found' }, 404);
+  return json({ url: next.split('?')[0] });
+}
+
+/* ------------------------------------------------------------------ beats */
+
+function cleanBeat(b) {
+  if (!b || typeof b !== 'object') return null;
+  const id = String(b.id || '');
+  const name = String(b.name || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  const videoId = String(b.videoId || '');
+  const kind = b.kind === 'keys' ? 'keys' : 'beat';
+  const take = kind === 'keys' ? '' : String(b.take || '');
+  if (!BEAT_ID_RE.test(id) || !name || !SONG_RE.test(videoId) || (kind === 'beat' && !TAKE_RE.test(take))) return null;
+  if (!Array.isArray(b.times) || b.times.length !== 36) return null;
+  const times = b.times.map(t => {
+    t = Number(t);
+    return Number.isFinite(t) && t >= 0 && t < 86400 ? Math.round(t * 100) / 100 : 0;
+  });
+  const now = Date.now();
+  return {
+    id,
+    name,
+    videoId,
+    title: String(b.title || '').slice(0, 200),
+    layout: Number(b.layout) === 16 ? 16 : 36,
+    length: LENGTHS.includes(Number(b.length)) ? Number(b.length) : 0,
+    times,
+    take,
+    ms: clampInt(b.ms, 0, 10 * 60 * 1000),
+    hits: clampInt(b.hits, 0, 100000),
+    at: clampInt(b.at, 0, now + DAY) || now,
+    art: ART_RE.test(String(b.art || '')) ? String(b.art) : null,
+    kind
+  };
+}
+
+function rowToBeat(r) {
+  let times = [];
+  try { times = JSON.parse(r.times); } catch { times = []; }
+  return {
+    id: r.id, name: r.name, videoId: r.video_id, title: r.title || '', layout: r.layout,
+    length: r.length, times, take: r.take, ms: r.ms, hits: r.hits, at: r.created_at, art: r.art || '',
+    kind: r.kind === 'keys' ? 'keys' : 'beat'
+  };
+}
+
+async function requireMember(request, env) {
+  const user = await currentUser(request, env);
+  if (!user) return { error: json({ error: 'signed_out' }, 401) };
+  if (!user.username) return { error: json({ error: 'needs_username' }, 403) };
+  return { user };
+}
+
+async function listBeats(request, env) {
+  const { user, error } = await requireMember(request, env);
+  if (error) return error;
+  const { results } = await env.DB.prepare(
+    'SELECT * FROM beats WHERE user_id = ?1 ORDER BY created_at DESC LIMIT ?2'
+  ).bind(user.id, MAX_BEATS_PER_USER).all();
+  return json({ beats: results.map(rowToBeat) });
+}
+
+async function saveBeats(request, env) {
+  const { user, error } = await requireMember(request, env);
+  if (error) return error;
+  const body = await readJson(request);
+  const list = Array.isArray(body && body.beats) ? body.beats.slice(0, MAX_BATCH) : [];
+  const rejected = list.filter(b => !cleanBeat(b)).map(b => b && b.id);
+  let beats = list.map(cleanBeat).filter(Boolean);
+  if (!beats.length) return json({ saved: [], rejected });
+
+  // Updates are always fine; new beats only while under the per-person cap.
+  const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM beats WHERE user_id = ?1').bind(user.id).first();
+  const { results: owned } = await env.DB.prepare(
+    `SELECT id FROM beats WHERE user_id = ?1 AND id IN (SELECT value FROM json_each(?2))`
+  ).bind(user.id, JSON.stringify(beats.map(b => b.id))).all();
+  const ownedIds = new Set(owned.map(r => r.id));
+  let room = Math.max(0, MAX_BEATS_PER_USER - count.n);
+  beats = beats.filter(b => {
+    if (ownedIds.has(b.id)) return true;
+    if (room > 0) { room--; return true; }
+    rejected.push(b.id);
+    return false;
+  });
+  if (!beats.length) return json({ saved: [], rejected, full: true });
+  const now = Date.now();
+  // The WHERE on the update keeps one person from overwriting another's beat.
+  const sql = `INSERT INTO beats (id, user_id, name, video_id, title, layout, length, times, take, ms, hits, created_at, updated_at, art, kind)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+    ON CONFLICT (id) DO UPDATE SET name = excluded.name, title = excluded.title, layout = excluded.layout,
+      length = excluded.length, times = excluded.times, take = excluded.take, ms = excluded.ms,
+      hits = excluded.hits, updated_at = excluded.updated_at, art = excluded.art
+    WHERE beats.user_id = excluded.user_id`;
+  const results = await env.DB.batch(beats.map(b => env.DB.prepare(sql).bind(
+    b.id, user.id, b.name, b.videoId, b.title, b.layout, b.length, JSON.stringify(b.times), b.take, b.ms, b.hits, b.at, now, b.art, b.kind
+  )));
+  const saved = [];
+  results.forEach((r, i) => {
+    if (r.meta && r.meta.changes === 1) saved.push(beats[i].id);
+    else rejected.push(beats[i].id); // id belongs to someone else
+  });
+  return json({ saved, rejected });
+}
+
+async function renameBeat(request, env, id) {
+  const { user, error } = await requireMember(request, env);
+  if (error) return error;
+  const body = await readJson(request);
+  const name = String((body && body.name) || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (!name) return json({ error: 'invalid' }, 400);
+  const r = await env.DB.prepare('UPDATE beats SET name = ?1, updated_at = ?2 WHERE id = ?3 AND user_id = ?4')
+    .bind(name, Date.now(), id, user.id).run();
+  return json({ ok: r.meta.changes === 1 }, r.meta.changes === 1 ? 200 : 404);
+}
+
+async function deleteBeat(request, env, id) {
+  const { user, error } = await requireMember(request, env);
+  if (error) return error;
+  await env.DB.prepare('DELETE FROM beats WHERE id = ?1 AND user_id = ?2').bind(id, user.id).run();
+  return json({ ok: true });
+}

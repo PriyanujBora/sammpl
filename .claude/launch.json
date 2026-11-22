@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "ytkeys",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["wrangler", "dev", "--port", "8123", "--ip", "127.0.0.1"],
+      "port": 8123,
+      "autoPort": false
+    }
+  ]
+}
