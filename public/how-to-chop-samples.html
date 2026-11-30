@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>How to Chop Samples — Timing, Transients &amp; Patterns | samppl</title>
+  <meta name="description" content="Learn how to chop samples cleanly: placing slices on transients, using hold-to-play gate and choke phrasing, and four classic chop patterns you can practice on your keyboard.">
+  <meta name="theme-color" content="#070709">
+  <link rel="canonical" href="https://samppl.space/how-to-chop-samples">
+  <meta property="og:site_name" content="samppl">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://samppl.space/how-to-chop-samples">
+  <meta property="og:title" content="How to Chop Samples — Timing, Transients &amp; Patterns">
+  <meta property="og:description" content="Place clean slices on transients, shape dynamics with hold-to-play, and practice four classic sample-chopping patterns on your keyboard.">
+  <meta property="og:image" content="https://samppl.space/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="samppl — easy online keyboard music sampler">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="How to Chop Samples — Timing, Transients &amp; Patterns">
+  <meta name="twitter:description" content="Place clean slices on transients, shape dynamics with hold-to-play, and practice four classic sample-chopping patterns on your keyboard.">
+  <meta name="twitter:image" content="https://samppl.space/og.png">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="preload" href="/fonts/AlloVariableFriendly-core.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/AlloVariable-core.woff2" as="font" type="font/woff2" crossorigin>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"samppl","item":"https://samppl.space/"},{"@type":"ListItem","position":2,"name":"How to Chop Samples","item":"https://samppl.space/how-to-chop-samples"}]},{"@type":"Article","headline":"How to Chop Samples — Timing, Transients & Patterns","description":"Practical guide to chopping music samples cleanly on transients, shaping rhythm with hold-to-play gate control, and building playable keyboard patterns.","image":"https://samppl.space/og.png","author":{"@type":"Organization","name":"samppl","url":"https://samppl.space/"},"publisher":{"@type":"Organization","name":"samppl","url":"https://samppl.space/"}},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is chopping a sample in music?","acceptedAnswer":{"@type":"Answer","text":"Chopping a sample means dividing a song into distinct start points — usually on chord changes, drum transients, or vocal syllables — and mapping each point to a key or pad so you can replay them in a brand-new order."}},{"@type":"Question","name":"Should I chop on the beat or on transients?","acceptedAnswer":{"@type":"Answer","text":"Chopping right on transients (the exact attack of a kick, snare, chord, or vocal consonant) makes every key press feel punchy and immediate. Lazy start points with silence before the hit make your rhythm feel late."}},{"@type":"Question","name":"What is choke or hold-to-play in sampling?","acceptedAnswer":{"@type":"Answer","text":"In monophonic choke or hold-to-play mode, pressing a new key cuts off the previous slice cleanly, and letting go stops the sound right away. That keeps chords from clashing and lets you carve space into a groove."}}]}]}</script>
+  <style>
+    @font-face { font-family: "Allo"; src: url("/fonts/AlloVariable-core.woff2") format("woff2"); font-weight: 400 900; font-display: swap; unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00BC-00BD, U+00D7, U+2013-2026, U+2039-203A, U+2190-2193, U+21B5; }
+    @font-face { font-family: "Allo"; src: url("/fonts/AlloVariable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; unicode-range: U+0080-009F, U+00A1-00A8, U+00AA-00B6, U+00B8-00BB, U+00BE-00D6, U+00D8-024F, U+0370-04FF, U+2000-2012, U+2027-2038, U+203B-218F, U+2194-21B4, U+21B6-FFFF; }
+    @font-face { font-family: "Allo Friendly"; src: url("/fonts/AlloVariableFriendly-core.woff2") format("woff2"); font-weight: 400 800; font-display: swap; unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00BC-00BD, U+00D7, U+2013-2026, U+2039-203A, U+2190-2193, U+21B5; }
+    @font-face { font-family: "Allo Friendly"; src: url("/fonts/AlloVariableFriendly.woff2") format("woff2"); font-weight: 100 900; font-display: swap; unicode-range: U+0080-009F, U+00A1-00A8, U+00AA-00B6, U+00B8-00BB, U+00BE-00D6, U+00D8-024F, U+0370-04FF, U+2000-2012, U+2027-2038, U+203B-218F, U+2194-21B4, U+21B6-FFFF; }
+    :root {
+      color-scheme: dark;
+      --bg: #070709;
+      --surface: #121217;
+      --surface-2: #18181F;
+      --line: rgba(255, 255, 255, 0.08);
+      --line-2: rgba(255, 255, 255, 0.14);
+      --ink: #F5F4F0;
+      --ink-2: #B6B4AC;
+      --ink-3: #96948D;
+      --pop-ink: #1B0F45;
+      --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+      --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; overflow-x: hidden; overflow-x: clip; }
+    body {
+      background: var(--bg);
+      color: var(--ink-2);
+      font: 430 16.5px/1.68 "Allo Friendly", system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap { max-width: 820px; margin: 0 auto; padding: 0 24px 80px; }
+    header.nav {
+      display: flex; align-items: center; justify-content: space-between;
+      height: 72px; gap: 16px;
+    }
+    .brand { display: inline-flex; align-items: center; text-decoration: none; }
+    .brand-pop {
+      display: inline-flex;
+      font-family: "Allo", sans-serif;
+      font-variation-settings: "wght" 900, "ROND" 100, "opsz" 32;
+      font-size: 28px; line-height: 1; letter-spacing: -0.01em;
+      filter: drop-shadow(0.06em 0 0 #4A35FF) drop-shadow(-0.06em 0 0 #4A35FF) drop-shadow(0 0.06em 0 #4A35FF) drop-shadow(0 -0.06em 0 #4A35FF);
+    }
+    .brand-pop i {
+      font-style: normal; display: inline-block; margin-left: -0.04em;
+      -webkit-text-stroke: 0.2em #1B0F45; paint-order: stroke fill;
+      text-shadow: 0 0.09em 0 #1B0F45;
+    }
+    .brand-pop i:nth-child(1) { color: #FF5FA8; transform: rotate(-6deg); }
+    .brand-pop i:nth-child(2) { color: #FF9A2E; transform: translateY(-0.06em) rotate(4deg); }
+    .brand-pop i:nth-child(3) { color: #FFD93D; transform: rotate(-3deg); }
+    .brand-pop i:nth-child(4) { color: #8BEA3A; transform: translateY(-0.04em) rotate(5deg); }
+    .brand-pop i:nth-child(5) { color: #45D7FF; transform: rotate(-4deg); }
+    .brand-pop i:nth-child(6) { color: #FFC9A8; transform: translateY(-0.05em) rotate(6deg); }
+    .nav-actions { display: flex; align-items: center; gap: 10px; }
+    .nav-link {
+      color: var(--ink-2); text-decoration: none; font-size: 14.5px; font-weight: 500;
+      padding: 6px 10px; border-radius: 999px;
+      transition: color 0.18s var(--ease), background 0.18s var(--ease);
+    }
+    .nav-link:hover { color: var(--ink); background: rgba(255, 255, 255, 0.06); }
+    .btn-nav {
+      display: inline-flex; align-items: center; gap: 6px;
+      height: 36px; padding: 0 16px; border-radius: 999px;
+      background: var(--ink); color: #0B0B0D; text-decoration: none;
+      font-family: "Allo", sans-serif; font-variation-settings: "wght" 680, "ROND" 40, "opsz" 24;
+      font-size: 14px; letter-spacing: -0.01em;
+      transition: background 0.18s var(--ease), transform 0.22s var(--spring), box-shadow 0.18s var(--ease);
+    }
+    .btn-nav:hover {
+      background: #8BEA3A; color: var(--pop-ink);
+      transform: translateY(-1px) rotate(-1.2deg);
+      box-shadow: 0 3px 0 var(--pop-ink);
+    }
+    .crumb {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      margin: 28px 0 14px; font-size: 14px; color: var(--ink-3);
+    }
+    .crumb a { color: var(--ink-3); text-decoration: none; }
+    .crumb a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+    h1 {
+      margin: 0 0 18px; color: var(--ink);
+      font-family: "Allo", sans-serif;
+      font-variation-settings: "wght" 700, "ROND" 20, "opsz" 72;
+      font-size: clamp(36px, 6.2vw, 58px);
+      line-height: 1.02; letter-spacing: -0.036em;
+    }
+    .lede {
+      margin: 0 0 28px; max-width: 660px;
+      color: var(--ink-2); font-size: clamp(17px, 2vw, 19.5px); line-height: 1.58;
+    }
+    .cta-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 44px; }
+    .btn-primary {
+      display: inline-flex; align-items: center; gap: 8px;
+      height: 50px; padding: 0 24px; border-radius: 999px;
+      background: var(--ink); color: #0B0B0D; text-decoration: none;
+      font-family: "Allo", sans-serif; font-variation-settings: "wght" 700, "ROND" 40, "opsz" 24;
+      font-size: 16px; letter-spacing: -0.015em;
+      transition: background 0.18s var(--ease), transform 0.22s var(--spring), box-shadow 0.18s var(--ease);
+    }
+    .btn-primary:hover {
+      background: #FFD93D; color: var(--pop-ink);
+      transform: translateY(-2px) rotate(-1deg);
+      box-shadow: 0 4px 0 var(--pop-ink);
+    }
+    .btn-secondary {
+      display: inline-flex; align-items: center; gap: 6px;
+      height: 50px; padding: 0 22px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      box-shadow: inset 0 0 0 1px var(--line-2);
+      color: var(--ink); text-decoration: none;
+      font-family: "Allo", sans-serif; font-variation-settings: "wght" 620, "ROND" 40, "opsz" 24;
+      font-size: 15.5px; letter-spacing: -0.01em;
+      transition: background 0.18s var(--ease), transform 0.22s var(--spring), box-shadow 0.18s var(--ease);
+    }
+    .btn-secondary:hover {
+      background: #45D7FF; color: var(--pop-ink);
+      box-shadow: 0 4px 0 var(--pop-ink);
+      transform: translateY(-2px) rotate(1deg);
+    }
+    /* Visual chop pattern timeline (pure CSS, zero JS) */
+    .chop-vis {
+      margin: 0 0 44px; padding: 22px;
+      border-radius: 20px; background: var(--surface);
+      box-shadow: inset 0 0 0 1px var(--line);
+    }
+    .chop-vis-head {
+      display: flex; align-items: baseline; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap; margin-bottom: 14px;
+    }
+    .chop-vis-head strong {
+      color: var(--ink); font-family: "Allo", sans-serif;
+      font-variation-settings: "wght" 680, "ROND" 20, "opsz" 24;
+      font-size: 18px; letter-spacing: -0.02em;
+    }
+    .chop-vis-head span { color: var(--ink-3); font-size: 14px; }
+    .bar {
+      display: grid; grid-template-columns: repeat(8, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .slot {
+      min-height: 52px; border-radius: 10px;
+      background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      font-family: "Allo", sans-serif; font-variation-settings: "wght" 720, "ROND" 50, "opsz" 20;
+      font-size: 15px; color: var(--ink-3);
+    }
+    .slot small { font-family: "Allo Friendly", sans-serif; font-size: 11px; font-weight: 500; margin-top: 2px; }
+    .slot.hit { color: #120A2E; box-shadow: 0 3px 0 #1B0F45; }
+    .slot.hit small { color: #1B0F45; font-weight: 600; }
+    .slot.s1 { background: color-mix(in srgb, #FF5FA8 84%, #202027); }
+    .slot.s2 { background: color-mix(in srgb, #FFD93D 84%, #202027); }
+    .slot.s3 { background: color-mix(in srgb, #8BEA3A 84%, #202027); }
+    .slot.s4 { background: color-mix(in srgb, #45D7FF 84%, #202027); }
+    h2 {
+      margin: 48px 0 14px; color: var(--ink);
+      font-family: "Allo", sans-serif;
+      font-variation-settings: "wght" 680, "ROND" 20, "opsz" 48;
+      font-size: clamp(24px, 3.6vw, 32px);
+      line-height: 1.12; letter-spacing: -0.03em;
+    }
+    h3 {
+      margin: 0 0 6px; color: var(--ink);
+      font-family: "Allo", sans-serif;
+      font-variation-settings: "wght" 660, "ROND" 20, "opsz" 28;
+      font-size: 19px; line-height: 1.2; letter-spacing: -0.02em;
+    }
+    p { margin: 0 0 16px; }
+    a { color: var(--ink); text-underline-offset: 3px; }
+    .grid {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px; margin: 18px 0 12px;
+    }
+    .card {
+      padding: 20px 22px; border-radius: 18px;
+      background: var(--surface); box-shadow: inset 0 0 0 1px var(--line);
+    }
+    .card p { margin: 0; font-size: 15.5px; }
+    .pat-seq {
+      display: inline-block; margin-top: 10px; padding: 5px 10px; border-radius: 8px;
+      background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line);
+      font-family: "Allo", sans-serif; font-variation-settings: "wght" 660, "ROND" 40, "opsz" 16;
+      font-size: 13.5px; color: var(--ink); letter-spacing: 0.02em;
+    }
+    .tips { list-style: none; padding: 0; margin: 16px 0; display: grid; gap: 10px; }
+    .tips li {
+      padding: 15px 18px; border-radius: 14px;
+      background: var(--surface); box-shadow: inset 0 0 0 1px var(--line);
+    }
+    .tips strong { color: var(--ink); font-weight: 600; }
+    .faq { display: grid; gap: 10px; margin: 18px 0 0; }
+    details {
+      padding: 16px 20px; border-radius: 16px;
+      background: var(--surface); box-shadow: inset 0 0 0 1px var(--line);
+    }
+    summary {
+      cursor: pointer; color: var(--ink); font-weight: 580; font-size: 16.5px;
+      list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    }
+    summary::-webkit-details-marker { display: none; }
+    summary::after { content: "+"; color: var(--ink-3); font-size: 20px; line-height: 1; }
+    details[open] summary::after { content: "−"; color: var(--ink); }
+    details p { margin: 12px 0 0; font-size: 15.5px; }
+    .closing-box {
+      margin-top: 52px; padding: 28px 26px; border-radius: 22px;
+      background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-2);
+      display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap;
+    }
+    .closing-box h2 { margin: 0 0 6px; font-size: clamp(22px, 3vw, 28px); }
+    .closing-box p { margin: 0; max-width: 460px; font-size: 15.5px; }
+    footer.foot {
+      margin-top: 56px; padding-top: 22px; border-top: 1px solid var(--line);
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+      font-size: 14px; color: var(--ink-3);
+    }
+    .foot-links { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+    .foot-links a { color: var(--ink-2); text-decoration: none; }
+    .foot-links a:hover { color: var(--ink); }
+    a:focus-visible { outline: 2px solid #FFD93D; outline-offset: 3px; border-radius: 6px; }
+    @media (max-width: 600px) {
+      .wrap { padding: 0 20px 64px; }
+      .grid { grid-template-columns: 1fr; gap: 12px; }
+      .bar { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .chop-vis { padding: 16px; }
+      .closing-box { padding: 22px 20px; }
+      .nav-link { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .btn-nav, .btn-primary, .btn-secondary { transition: none; }
+      .btn-nav:hover, .btn-primary:hover, .btn-secondary:hover { transform: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="nav">
+      <a class="brand" href="/" aria-label="samppl">
+        <span class="brand-pop" aria-hidden="true"><i>s</i><i>a</i><i>m</i><i>p</i><i>p</i><i>l</i></span>
+      </a>
+      <div class="nav-actions">
+        <a class="nav-link" href="/online-sampler">Online sampler</a>
+        <a class="nav-link" href="/how-to-sample-a-song">How to sample</a>
+        <a class="btn-nav" href="https://app.samppl.space/">Open app <span aria-hidden="true">→</span></a>
+      </div>
+    </header>
+
+    <main>
+      <nav class="crumb" aria-label="Breadcrumb">
+        <a href="/">samppl</a>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page">How to chop samples</span>
+      </nav>
+
+      <h1>How to chop samples cleanly.</h1>
+      <p class="lede">Great sample flips aren't about finding obscure records — they're about where a slice starts, how long you hold it, and the space you leave between hits. Here is how to make every key press land right in the pocket.</p>
+
+      <div class="cta-row">
+        <a class="btn-primary" href="https://app.samppl.space/">Practice chopping now <span aria-hidden="true">→</span></a>
+        <a class="btn-secondary" href="/how-to-sample-a-song">New? Start here</a>
+      </div>
+
+      <figure class="chop-vis" role="img" aria-label="Visual example of an eight-step bar triggered by four alternating sample chops">
+        <div class="chop-vis-head" aria-hidden="true">
+          <strong>A classic 4-chop bar</strong>
+          <span>Four slices · silence between hits creates the bounce</span>
+        </div>
+        <div class="bar" aria-hidden="true">
+          <div class="slot hit s1">A<small>beat 1</small></div>
+          <div class="slot">·<small>hold</small></div>
+          <div class="slot hit s2">S<small>beat 2</small></div>
+          <div class="slot">·<small>rest</small></div>
+          <div class="slot hit s1">A<small>beat 3</small></div>
+          <div class="slot hit s3">D<small>3-and</small></div>
+          <div class="slot hit s4">F<small>beat 4</small></div>
+          <div class="slot">·<small>rest</small></div>
+        </div>
+      </figure>
+
+      <h2>1. Start every chop right on the attack</h2>
+      <p>Listen for the exact edge where a chord blooms, a kick hits, or a singer starts a syllable. That sharp front edge is called a <strong>transient</strong>. If a slice starts even a fraction of a second too early, the silence before the sound makes your beat feel sluggish; start right on the hit and your fingers immediately feel connected to the rhythm.</p>
+
+      <h2>2. Shape the groove with hold-to-play</h2>
+      <p>The secret behind classic pad-sampler bounce is <strong>choke and release</strong>: pressing one key cuts off the previous slice cleanly, and letting go stops the sound in its tracks. Try alternating short stabs with one long held phrase — the tiny pockets of silence between chops do half the rhythmic work.</p>
+
+      <h2>Four chop patterns to try on your keyboard</h2>
+      <div class="grid">
+        <article class="card">
+          <h3>The 4-chop boom-bap loop</h3>
+          <p>Put four chords or vocal phrases on adjacent home-row keys and play them out of order while holding the fourth chop into a brief pause.</p>
+          <span class="pat-seq">A · · S · A D F</span>
+        </article>
+        <article class="card">
+          <h3>The vocal stutter</h3>
+          <p>Tap one strong vocal syllable twice in quick succession, then hold a contrasting chord on the third hit to release the tension.</p>
+          <span class="pat-seq">S S — F (hold)</span>
+        </article>
+        <article class="card">
+          <h3>Call and response</h3>
+          <p>Pair two brighter melodic slices on your right hand with one low bass or drum hit on your left, trading back and forth like a conversation.</p>
+          <span class="pat-seq">A · J · A · K</span>
+        </article>
+        <article class="card">
+          <h3>The turnaround flip</h3>
+          <p>Repeat one two-key groove three times, then swap the last beat for a totally different moment from later in the song to keep listeners hooked.</p>
+          <span class="pat-seq">A S · A S · A S · G</span>
+        </article>
+      </div>
+
+      <h2>Tips for tighter keyboard chopping</h2>
+      <ul class="tips">
+        <li><strong>Cluster your best chops near your fingers:</strong> once you hear three or four slices that click together, keep your hand anchored over that cluster so you don't hunt across the keyboard mid-groove.</li>
+        <li><strong>Use Shuffle to break habits:</strong> when you're stuck playing the original song's rhythm, one tap of Shuffle in the <a href="/online-sampler">samppl online sampler</a> forces fresh combinations you wouldn't have picked manually.</li>
+        <li><strong>Practice with the metronome first, then without:</strong> lock your timing to a steady BPM click, record a pass, and then try muting the click to let your phrasing breathe with natural swing.</li>
+        <li><strong>Leave space at the end of bar 4:</strong> releasing the key half a beat early before the loop restarts makes the next downbeat hit twice as hard.</li>
+      </ul>
+
+      <h2>Common questions</h2>
+      <div class="faq">
+        <details open>
+          <summary>What is chopping a sample in music?</summary>
+          <p>Chopping a sample means marking distinct moments inside a track — chord hits, vocal phrases, or drum transients — and mapping them to separate keys or pads so you can replay the track as a brand-new rhythm.</p>
+        </details>
+        <details>
+          <summary>Should I chop on the grid or by ear?</summary>
+          <p>Always trust your ears first. Live drummers, singers, and vintage recordings drift slightly off a strict grid, so nudging a start point onto the exact sound attack gives a much tighter feel than cutting blindly every two seconds.</p>
+        </details>
+        <details>
+          <summary>How many chops do I need for a beat?</summary>
+          <p>Usually fewer than you think. Three to six well-chosen chops played with varied hold lengths and rests sound far more musical than twenty unrelated slices.</p>
+        </details>
+      </div>
+
+      <section class="closing-box">
+        <div>
+          <h2>Try a 4-chop loop right now.</h2>
+          <p>Open samppl, hit Shuffle until three keys spark an idea, and tap out a pattern.</p>
+        </div>
+        <a class="btn-primary" href="https://app.samppl.space/">Open samppl <span aria-hidden="true">→</span></a>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div class="foot-links">
+        <a href="/">Home</a>
+        <a href="https://app.samppl.space/">Open app</a>
+        <a href="/online-sampler">Online sampler</a>
+        <a href="/how-to-sample-a-song">How to sample a song</a>
+        <a href="/privacy">Privacy</a>
+      </div>
+      <span>© 2026 samppl</span>
+    </footer>
+  </div>
+</body>
+</html>

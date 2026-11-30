@@ -6,10 +6,15 @@
   <meta name="theme-color" content="#070709">
   <title>Privacy — samppl</title>
   <meta name="description" content="What samppl stores, why, and how to delete it.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%234A35FF'/%3E%3Ctext x='32' y='47' text-anchor='middle' font-family='Arial Rounded MT Bold%2CArial%2Csans-serif' font-weight='900' font-size='52' fill='%23FFC9A8' stroke='%231B0F45' stroke-width='7' stroke-linejoin='round' paint-order='stroke'%3Es%3C/text%3E%3C/svg%3E">
+  <link rel="canonical" href="https://samppl.space/privacy">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
   <style>
-    @font-face { font-family: "Allo"; src: url("/fonts/AlloVariable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
-    @font-face { font-family: "Allo Friendly"; src: url("/fonts/AlloVariableFriendly.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+    @font-face { font-family: "Allo"; src: url("/fonts/AlloVariable-core.woff2") format("woff2"); font-weight: 400 900; font-display: swap; unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00BC-00BD, U+00D7, U+2013-2026, U+2039-203A, U+2190-2193, U+21B5; }
+    @font-face { font-family: "Allo"; src: url("/fonts/AlloVariable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; unicode-range: U+0080-009F, U+00A1-00A8, U+00AA-00B6, U+00B8-00BB, U+00BE-00D6, U+00D8-024F, U+0370-04FF, U+2000-2012, U+2027-2038, U+203B-218F, U+2194-21B4, U+21B6-FFFF; }
+    @font-face { font-family: "Allo Friendly"; src: url("/fonts/AlloVariableFriendly-core.woff2") format("woff2"); font-weight: 400 800; font-display: swap; unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00BC-00BD, U+00D7, U+2013-2026, U+2039-203A, U+2190-2193, U+21B5; }
+    @font-face { font-family: "Allo Friendly"; src: url("/fonts/AlloVariableFriendly.woff2") format("woff2"); font-weight: 100 900; font-display: swap; unicode-range: U+0080-009F, U+00A1-00A8, U+00AA-00B6, U+00B8-00BB, U+00BE-00D6, U+00D8-024F, U+0370-04FF, U+2000-2012, U+2027-2038, U+203B-218F, U+2194-21B4, U+21B6-FFFF; }
     :root {
       color-scheme: dark;
       --bg: #0B0B0D; --surface: #141518; --line: rgba(255,255,255,0.08);
@@ -78,16 +83,19 @@
     </nav>
 
     <h1>Privacy</h1>
-    <p class="updated">Last updated November 22, 2026</p>
+    <p class="updated">Last updated November 24, 2026</p>
 
-    <p class="lede">samppl turns songs from YouTube and SoundCloud into a keyboard you can play. You can use all of it without an account. If you sign in, we keep only what's needed to save your samppls.</p>
+    <p class="lede">samppl turns songs from YouTube and SoundCloud, sounds you record and audio files you open into a keyboard you can play. You can use all of it without an account. If you sign in, we keep only what's needed to save your samppls.</p>
 
     <div class="card">
-      <p><b>The short version:</b> no ads, no tracking, nothing sold or shared. Audio is never downloaded or recorded. A "samppl" is only a list of which keys you pressed and when.</p>
+      <p><b>The short version:</b> no ads, no tracking, nothing sold or shared. Songs from YouTube and SoundCloud are never downloaded. Sounds you record or open stay on your device unless you share them. A "samppl" is a list of which keys you pressed and when.</p>
     </div>
 
     <h2>If you don't sign in</h2>
     <p>Nothing about you is stored on our servers. Your browser keeps your key positions, your saved samppls and a few preferences in its own local storage, on your device only. Clearing your browser data removes them.</p>
+
+    <h2>Recording and opening files</h2>
+    <p>The microphone is only used while you hold (or lock) the record button, and only after your browser asks your permission. Recordings and the files you open are analysed and played right in your browser and kept in its local storage on your device. Nothing is uploaded unless you share it.</p>
 
     <h2>If you sign in</h2>
     <p>We store:</p>
@@ -113,7 +121,7 @@
     </ul>
 
     <h2>Shared links</h2>
-    <p>When you share, we store the song, your key positions and your samppl on our server and give you a short link. Anyone with the link can open and play it, so share it the way you'd share any link. If you're signed in, the link shows your username. To stop people abusing the share button, we also keep a one-way scrambled (hashed) version of the network address that created it.</p>
+    <p>When you share, we store the song, your key positions and your samppl on our server and give you a short link. If you share a sound you recorded or opened, we also store that sound with the link: a short recording is stored whole, and a longer file only as the short slices on your keys. Anyone with the link can open and play it, so share it the way you'd share any link. If you're signed in, the link shows your username. To stop people abusing the share button, we also keep a one-way scrambled (hashed) version of the network address that created it.</p>
 
     <h2>Deleting your data</h2>
     <p>Signing out removes this browser's copies of samppls saved in your account. To delete your account and every samppl in it, email us at <a href="mailto:priyanujbora01@gmail.com">priyanujbora01@gmail.com</a> from the address you signed in with. We delete it within 30 days.</p>

@@ -24,6 +24,8 @@
    State-changing requests must come from this site (Origin check +
    SameSite=Lax cookies). */
 
+import { ASSETS_MAP } from './assets.js';
+
 const SESSION_COOKIE = 'ytk_session';
 const OAUTH_COOKIE = 'ytk_oauth';
 const SESSION_DAYS = 60;
@@ -34,9 +36,11 @@ const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
 const BEAT_ID_RE = /^[A-Za-z0-9_-]{6,24}$/;
 const VIDEO_RE = /^[A-Za-z0-9_-]{11}$/;
 // A saved song is a YouTube id or "sc:artist/track" (private links keep "/s-…").
-const SONG_RE = /^(?:[A-Za-z0-9_-]{11}|sc:[a-z0-9_-]+\/[a-z0-9_-]+(?:\/s-[A-Za-z0-9]+)?)$/;
+const SONG_RE = /^(?:[A-Za-z0-9_-]{11}|sc:[a-z0-9_-]+\/[a-z0-9_-]+(?:\/s-[A-Za-z0-9]+)?|au:[0-9a-f]{12})$/;
+const CLIP_MAX = 1900000;   // D1 rows top out at 2 MB
 const ART_RE = /^https:\/\/[a-z0-9.-]*sndcdn\.com\/[^\s"'<>]{1,300}$/;
 const TAKE_RE = /^[0-9a-z.,]{1,8000}$/;
+const CLIP_ID_RE = /^au:[0-9a-f]{12}$/;
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
 const LENGTHS = [0, 0.25, 0.5, 1, 2];
 const MAX_BEATS_PER_USER = 1000;
@@ -52,6 +56,8 @@ export default {
       try { return await sharePage(request, env, url, shareMatch[1], ctx); }
       catch (err) { console.error('share page error', err && err.stack ? err.stack : err); return env.ASSETS.fetch(new Request(new URL('/', url), request)); }
     }
+    // Share sheet before the app's service worker is running: just open the app.
+    if (url.pathname === '/share-target') return Response.redirect(new URL('/?shared=none', url).href, 303);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     try {
       return await route(request, env, url);
@@ -64,37 +70,117 @@ export default {
 
 /* Addresses (set in wrangler.jsonc vars):
      SITE_HOST (samppl.space)      landing page only; its buttons open the app
-     APP_HOST  (app.samppl.space)  the app, with a short start screen
+     APP_HOST  (app.samppl.space)  the app (no landing HTML/CSS/JS)
      www.SITE_HOST                 -> SITE_HOST
      *.workers.dev                 -> APP_HOST (old address)
-   Anywhere else (localhost) the page is the full landing + app, as before. */
-function markPage(response, mode, appUrl) {
-  return new HTMLRewriter()
-    .on('html', {
+   Anywhere else (localhost) the page is the full landing + app, as before;
+   ?site=app or ?site=landing mirrors the live host behaviour locally. */
+function applyAssetRewrite(rewriter, opts) {
+  const { mode, appUrl, useBuilt, stripLandingJs } = opts || {};
+  const stripLanding = mode === 'app';
+  rewriter.on('html', {
+    element(e) {
+      if (mode) e.setAttribute('data-site', mode);
+      if (appUrl) e.setAttribute('data-app-url', appUrl);
+    }
+  });
+  if (stripLanding) {
+    const appTitle = 'samppl — Play & Sample Any Song Online';
+    const appDesc = 'Play and sample any song on your keyboard or phone pads. Chop slices, keep time with the metronome, record a beat, and share a short link.';
+    const appShortDesc = 'Play and sample any song on your keyboard or phone pads. Chop slices, record a beat, and share a link.';
+    rewriter
+      .on('title', { element(e) { e.setInnerContent(appTitle); } })
+      .on('meta[name="description"]', { element(e) { e.setAttribute('content', appDesc); } })
+      .on('link[rel="canonical"]', { element(e) { e.setAttribute('href', 'https://app.samppl.space/'); } })
+      .on('meta[property="og:url"]', { element(e) { e.setAttribute('content', 'https://app.samppl.space/'); } })
+      .on('meta[property="og:title"]', { element(e) { e.setAttribute('content', appTitle); } })
+      .on('meta[property="og:description"]', { element(e) { e.setAttribute('content', appShortDesc); } })
+      .on('meta[name="twitter:title"]', { element(e) { e.setAttribute('content', appTitle); } })
+      .on('meta[name="twitter:description"]', { element(e) { e.setAttribute('content', appShortDesc); } })
+      .on('body', {
+        element(e) {
+          const cls = (e.getAttribute('class') || '').replace(/\bgate-open\b/g, '').replace(/\s+/g, ' ').trim();
+          if (cls) e.setAttribute('class', cls);
+          else e.removeAttribute('class');
+        }
+      })
+      .on('#gate', { element(e) { e.remove(); } });
+  }
+  if (mode === 'landing') {
+    rewriter
+      .on('link[data-app-only]', { element(e) { e.remove(); } })
+      .on('#appLoader', { element(e) { e.remove(); } });
+  }
+  rewriter
+    .on('link[rel="stylesheet"]', {
       element(e) {
-        e.setAttribute('data-site', mode);
-        if (appUrl) e.setAttribute('data-app-url', appUrl);
+        const href = e.getAttribute('href');
+        if (stripLanding && href === '/landing.css') { e.remove(); return; }
+        if (useBuilt && ASSETS_MAP[href]) e.setAttribute('href', ASSETS_MAP[href]);
       }
     })
-    .transform(response);
+    .on('script[src]', {
+      element(e) {
+        const src = e.getAttribute('src');
+        if ((stripLanding || stripLandingJs) && src === '/landing.js') { e.remove(); return; }
+        if (useBuilt && ASSETS_MAP[src]) e.setAttribute('src', ASSETS_MAP[src]);
+      }
+    });
+  return rewriter;
+}
+
+function markPage(response, mode, appUrl, useBuilt = true) {
+  const headers = new Headers(response.headers);
+  if (useBuilt) {
+    const styleHref = ASSETS_MAP['/style.css'] || '/style.css';
+    const links = [
+      `<${styleHref}>; rel=preload; as=style`,
+      '</fonts/AlloVariableFriendly-core.woff2>; rel=preload; as=font; type=font/woff2; crossorigin',
+      '</fonts/AlloVariable-core.woff2>; rel=preload; as=font; type=font/woff2; crossorigin'
+    ];
+    if (mode === 'landing') {
+      const landingHref = ASSETS_MAP['/landing.css'] || '/landing.css';
+      links.splice(1, 0, `<${landingHref}>; rel=preload; as=style`);
+    }
+    headers.set('Link', links.join(', '));
+    headers.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=600');
+  }
+  const wrapped = new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers
+  });
+  return applyAssetRewrite(new HTMLRewriter(), { mode, appUrl, useBuilt }).transform(wrapped);
 }
 
 async function routeByHost(request, env, url) {
+  const isPage = url.pathname === '/' || url.pathname === '/index.html';
   const site = env.SITE_HOST;
   const app = env.APP_HOST;
-  if (!site || !app) return null;
+  if (!site || !app) {
+    // Local dev (.dev.vars blanks SITE_HOST/APP_HOST because wrangler dev
+    // pretends to be the first custom domain in routes).
+    if (isPage) {
+      const localSite = url.searchParams.get('site');
+      const useBuilt = url.searchParams.get('built') === '1';
+      if (localSite === 'app' || localSite === 'landing' || useBuilt) {
+        const mode = (localSite === 'app' || localSite === 'landing') ? localSite : null;
+        return markPage(await env.ASSETS.fetch(request), mode, mode === 'landing' ? '/?site=app' : null, useBuilt);
+      }
+    }
+    return null;
+  }
   const host = url.hostname;
-  const isPage = url.pathname === '/' || url.pathname === '/index.html';
   if (host === 'www.' + site) return Response.redirect('https://' + site + url.pathname + url.search, 301);
   if (host.endsWith('.workers.dev')) return Response.redirect('https://' + app + url.pathname + url.search, 301);
   if (host === site) {
     if (url.pathname.startsWith('/b/')) return Response.redirect('https://' + app + url.pathname, 301);
     if (url.pathname.startsWith('/api/share/') && request.method === 'GET') return null; // landing demo
     if (url.pathname.startsWith('/api/')) return json({ error: 'not_found' }, 404);
-    if (isPage) return markPage(await env.ASSETS.fetch(request), 'landing', 'https://' + app + '/');
+    if (isPage) return markPage(await env.ASSETS.fetch(request), 'landing', 'https://' + app + '/', true);
     return null;
   }
-  if (host === app && isPage) return markPage(await env.ASSETS.fetch(request), 'app');
+  if (host === app && isPage) return markPage(await env.ASSETS.fetch(request), 'app', null, true);
   return null;
 }
 
@@ -106,7 +192,7 @@ async function route(request, env, url) {
     return json({ error: 'bad_origin' }, 403);
   }
   const len = Number(request.headers.get('Content-Length') || 0);
-  if (len > 1024 * 1024) return json({ error: 'too_large' }, 413);
+  if (len > (path === '/api/clip' ? CLIP_MAX : 1024 * 1024)) return json({ error: 'too_large' }, 413);
 
   if (path === '/api/me' && method === 'GET') return getMe(request, env);
   if (path === '/api/me/username' && method === 'POST') return setUsername(request, env);
@@ -120,6 +206,9 @@ async function route(request, env, url) {
   if (path === '/api/search' && method === 'GET') return search(request, env, url);
   if (path === '/api/resolve' && method === 'GET') return resolveShortLink(url);
   if (path === '/api/share' && method === 'POST') return createShare(request, env, url);
+  if (path === '/api/clip' && method === 'POST') return createClip(request, env);
+  const clipRead = path.match(/^\/api\/clip\/([0-9a-f]{12})$/);
+  if (clipRead && (method === 'GET' || method === 'HEAD')) return readClip(env, clipRead[1]);
   const shareRead = path.match(/^\/api\/share\/([A-Za-z0-9]{6,16})$/);
   if (shareRead && method === 'GET') return readShare(env, shareRead[1]);
   if (path === '/api/beats' && method === 'GET') return listBeats(request, env);
@@ -492,6 +581,28 @@ async function search(request, env, url) {
 
 // The same shape the app puts in long #s= links: song, title, layout,
 // sound length, 36 key times, optional beat (k) and SoundCloud artwork (a).
+function cleanTime(t) {
+  t = Number(t);
+  return Number.isFinite(t) && t >= 0 && t < 86400 ? Math.round(t * 100) / 100 : 0;
+}
+
+// Extra sounds on the keys (1 or 2): each a shared clip with its own key
+// times, plus which sound every key uses (ps). Anything off drops both.
+function cleanExtras(raw) {
+  if (!Array.isArray(raw.xs) || raw.xs.length < 1 || raw.xs.length > 2) return null;
+  const xs = [];
+  for (const x of raw.xs) {
+    if (!x || typeof x !== 'object' || !CLIP_ID_RE.test(String(x.id || ''))) return null;
+    if (!Array.isArray(x.p) || x.p.length !== 36) return null;
+    const e = { id: String(x.id), t: String(x.t || '').slice(0, 200), p: x.p.map(cleanTime) };
+    if (x.x === 1) e.x = 1;
+    xs.push(e);
+  }
+  if (!Array.isArray(raw.ps) || raw.ps.length !== 36) return null;
+  if (!raw.ps.every(v => Number.isInteger(v) && v >= 0 && v <= xs.length)) return null;
+  return { xs, ps: raw.ps.slice() };
+}
+
 function cleanShare(raw) {
   if (!raw || typeof raw !== 'object' || raw.v !== 2) return null;
   const id = String(raw.id || '');
@@ -502,7 +613,7 @@ function cleanShare(raw) {
     t: String(raw.t || '').slice(0, 200),
     n: Number(raw.n) === 16 ? 16 : 36,
     l: LENGTHS.includes(Number(raw.l)) ? Number(raw.l) : 0,
-    p: raw.p.map(t => { t = Number(t); return Number.isFinite(t) && t >= 0 && t < 86400 ? Math.round(t * 100) / 100 : 0; })
+    p: raw.p.map(cleanTime)
   };
   if (raw.k !== undefined && raw.k !== null && raw.k !== '') {
     const k = String(raw.k);
@@ -510,6 +621,11 @@ function cleanShare(raw) {
     out.k = k;
   }
   if (raw.a && ART_RE.test(String(raw.a))) out.a = String(raw.a);
+  if (raw.x === 1 && id.startsWith('au:')) out.x = 1;
+  if (raw.xs !== undefined || raw.ps !== undefined) {
+    const ext = cleanExtras(raw);
+    if (ext) { out.xs = ext.xs; out.ps = ext.ps; }   // invalid extras are dropped, the share still saves
+  }
   return out;
 }
 
@@ -572,8 +688,12 @@ async function sharePage(request, env, url, id, ctx) {
   const row = await env.DB.prepare(
     'SELECT s.payload, u.username FROM shares s LEFT JOIN users u ON u.id = s.user_id WHERE s.id = ?1'
   ).bind(id).first();
+  const localDev = isLocal(url) || !env.SITE_HOST || !env.APP_HOST;
+  const useBuilt = !localDev || url.searchParams.get('built') === '1';
+  const isAppHost = !!(env.APP_HOST && url.hostname === env.APP_HOST);
   if (!row) {
-    return new HTMLRewriter()
+    const rw = applyAssetRewrite(new HTMLRewriter(), { mode: isAppHost ? 'app' : null, useBuilt });
+    return rw
       .on('head', { element(e) { e.append('<script>window.YTKEYS_SHARE_MISSING = true;</script>', { html: true }); } })
       .transform(page);
   }
@@ -582,14 +702,18 @@ async function sharePage(request, env, url, id, ctx) {
   const data = JSON.parse(row.payload);
   const who = row.username ? '@' + row.username : 'Someone';
   const song = shareSongName(data.t);
-  const title = data.k ? `${who} shared a samppl, give it a go <3` : `“${song}”, ready to play on your keyboard`;
-  const desc = data.k ? `Made out of “${song}”. Tap to hear it, then make your own.`
-    : 'Every key on your keyboard is a moment in the song. Hold one to play it.';
-  const image = data.id.startsWith('sc:') ? (data.a || '') : 'https://i.ytimg.com/vi/' + data.id + '/hqdefault.jpg';
+  const title = data.k ? `${who} shared a samppl, give it a go <3`
+    : (data.id.startsWith('au:') ? 'A sound, ready to play on your keys' : `“${song}”, ready to play on your keyboard`);
+  const isSound = data.id.startsWith('au:');
+  const desc = data.k ? (isSound ? 'Made out of a sound they caught. Tap to hear it, then make your own.' : `Made out of “${song}”. Tap to hear it, then make your own.`)
+    : (isSound ? 'A sound turned into keys. Hold one to play it.' : 'Every key on your keyboard is a moment in the song. Hold one to play it.');
+  const image = data.id.startsWith('au:') ? url.origin + '/og.png'
+    : data.id.startsWith('sc:') ? (data.a || '') : 'https://i.ytimg.com/vi/' + data.id + '/hqdefault.jpg';
   const pageUrl = url.origin + '/b/' + id;
   const boot = JSON.stringify({ data, by: row.username || null })
     .replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
   const meta = [
+    '<meta name="robots" content="noindex, follow">',
     `<meta property="og:title" content="${escapeHtml(title)}">`,
     `<meta property="og:description" content="${escapeHtml(desc)}">`,
     `<meta property="og:url" content="${escapeHtml(pageUrl)}">`,
@@ -603,16 +727,63 @@ async function sharePage(request, env, url, id, ctx) {
     `<script>window.YTKEYS_SHARE = ${boot};</script>`
   ].join('');
 
-  const out = new HTMLRewriter()
-    .on('html', { element(e) { if (env.APP_HOST && url.hostname === env.APP_HOST) e.setAttribute('data-site', 'app'); } })
+  const rw = applyAssetRewrite(new HTMLRewriter(), { useBuilt, stripLandingJs: true });
+  const out = rw
+    .on('html', { element(e) { if (isAppHost) e.setAttribute('data-site', 'app'); } })
     .on('title', { element(e) { e.setInnerContent(title + ' · samppl'); } })
+    .on('link[rel="canonical"]', { element(e) { e.remove(); } })
+    .on('script[type="application/ld+json"]', { element(e) { e.remove(); } })
     .on('meta[property^="og:"]', { element(e) { e.remove(); } })
+    .on('meta[name^="twitter:"]', { element(e) { e.remove(); } })
     .on('meta[name="description"]', { element(e) { e.setAttribute('content', desc); } })
     .on('head', { element(e) { e.append(meta, { html: true }); } })
     .transform(page);
   const headers = new Headers(out.headers);
   headers.set('Cache-Control', 'no-store');
   return new Response(out.body, { status: 200, headers });
+}
+
+/* ------------------------------------------------------------------ shared sounds */
+
+// The app uploads a 22.05 kHz mono WAV (a whole recording, or a kit of the
+// keys' slices) right before making a share link. Anyone can upload; it's
+// rate limited per IP hash and deduplicated by content hash.
+async function createClip(request, env) {
+  const type = String(request.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+  if (type !== 'audio/wav') return json({ error: 'invalid' }, 400);
+  const bytes = new Uint8Array(await request.arrayBuffer());
+  if (bytes.length < 64 || bytes.length > CLIP_MAX) return json({ error: 'too_large' }, 413);
+  // Must really be a PCM WAV (RIFF....WAVE).
+  const tag = (o) => String.fromCharCode(bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]);
+  if (tag(0) !== 'RIFF' || tag(8) !== 'WAVE') return json({ error: 'invalid' }, 400);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  const id = Array.from(digest.slice(0, 6), b => b.toString(16).padStart(2, '0')).join('');
+  const existing = await env.DB.prepare('SELECT id FROM clips WHERE id = ?1').bind(id).first();
+  if (existing) return json({ id });
+  const ip = request.headers.get('CF-Connecting-IP') || '';
+  const ipHash = ip ? (await sha256('clip-ip|' + ip)).slice(0, 16) : '';
+  if (ipHash) {
+    const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM clips WHERE ip_hash = ?1 AND created_at > ?2')
+      .bind(ipHash, Date.now() - HOUR).first();
+    if (recent.n >= 30) return json({ error: 'rate_limited' }, 429);
+  }
+  const user = await currentUser(request, env);
+  await env.DB.prepare('INSERT OR IGNORE INTO clips (id, data, mime, bytes, user_id, ip_hash, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)')
+    .bind(id, bytes, 'audio/wav', bytes.length, user ? user.id : null, ipHash || null, Date.now()).run();
+  return json({ id });
+}
+
+async function readClip(env, id) {
+  const row = await env.DB.prepare('SELECT data, mime FROM clips WHERE id = ?1').bind(id).first();
+  if (!row) return json({ error: 'not_found' }, 404);
+  const body = row.data instanceof ArrayBuffer ? row.data : new Uint8Array(row.data);
+  return new Response(body, {
+    headers: {
+      'Content-Type': row.mime || 'audio/wav',
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      'X-Content-Type-Options': 'nosniff'
+    }
+  });
 }
 
 /* ------------------------------------------------------------------ SoundCloud short links */

@@ -7,6 +7,13 @@
       "runtimeArgs": ["wrangler", "dev", "--port", "8123", "--ip", "127.0.0.1"],
       "port": 8123,
       "autoPort": false
+    },
+    {
+      "name": "ytkeys-lan",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["wrangler", "dev", "--port", "8123", "--ip", "0.0.0.0"],
+      "port": 8123,
+      "autoPort": false
     }
   ]
 }

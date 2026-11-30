@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Online Music Sampler — Play &amp; Chop Any Song in Your Browser | samppl</title>
+  <meta name="description" content="A free online music sampler that turns any song into a playable 36-key keyboard or 16-pad instrument in your browser. Hold keys to play, keep time with a metronome, record beats, and share a link.">
+  <meta name="theme-color" content="#070709">
+  <link rel="canonical" href="https://samppl.space/online-sampler">
+  <meta property="og:site_name" content="samppl">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://samppl.space/online-sampler">
+  <meta property="og:title" content="Online Music Sampler — Play &amp; Chop Any Song in Your Browser">
+  <meta property="og:description" content="Turn any song into a playable keyboard or 16-pad sampler in your browser. Free, instant, nothing to install.">
+  <meta property="og:image" content="https://samppl.space/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="samppl — easy online keyboard music sampler">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Online Music Sampler — Play &amp; Chop Any Song in Your Browser">
+  <meta name="twitter:description" content="Turn any song into a playable keyboard or 16-pad sampler in your browser. Free, instant, nothing to install.">
+  <meta name="twitter:image" content="https://samppl.space/og.png">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="preload" href="/fonts/AlloVariableFriendly-core.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/AlloVariable-core.woff2" as="font" type="font/woff2" crossorigin>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"samppl","item":"https://samppl.space/"},{"@type":"ListItem","position":2,"name":"Online Music Sampler","item":"https://samppl.space/online-sampler"}]},{"@type":"WebApplication","name":"samppl Online Music Sampler","url":"https://app.samppl.space/","applicationCategory":"MultimediaApplication","applicationSubCategory":"Music Sampler","operatingSystem":"Web, Desktop, iOS, Android","browserRequirements":"Requires JavaScript","isAccessibleForFree":true,"image":"https://samppl.space/og.png","description":"Free browser-based music sampler that turns any song into a 36-key keyboard or 16-pad instrument with hold-to-play chops, a BPM metronome, recording, and short share links.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Is samppl a free online music sampler?","acceptedAnswer":{"@type":"Answer","text":"Yes. samppl is free to use in your browser with no download, no plugin install, and no account required to play, chop, record, or share a beat."}},{"@type":"Question","name":"Do I need a MIDI controller to use this online sampler?","acceptedAnswer":{"@type":"Answer","text":"No. On desktop your regular computer keyboard becomes a 36-key sampler, and on phones and tablets it switches to a responsive 16-pad touch grid."}},{"@type":"Question","name":"How does hold-to-play sampling work?","acceptedAnswer":{"@type":"Answer","text":"Each key plays its slice of the song for exactly as long as you hold it down, then cuts cleanly when you let go or press the next key. You can also lock fixed slice lengths like 0.25s, 0.5s, 1s, or 2s."}},{"@type":"Question","name":"Does samppl download or store audio files?","acceptedAnswer":{"@type":"Answer","text":"No. samppl never rips or downloads audio files. It plays directly through official embedded players, and a saved or shared samppl only stores your slice timestamps and key timings."}}]}]}</script>
+  <style>
+    @font-face { font-family: "Allo"; src: url("/fonts/AlloVariable-core.woff2") format("woff2"); font-weight: 400 900; font-display: swap; unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00BC-00BD, U+00D7, U+2013-2026, U+2039-203A, U+2190-2193, U+21B5; }
+    @font-face { font-family: "Allo"; src: url("/fonts/AlloVariable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; unicode-range: U+0080-009F, U+00A1-00A8, U+00AA-00B6, U+00B8-00BB, U+00BE-00D6, U+00D8-024F, U+0370-04FF, U+2000-2012, U+2027-2038, U+203B-218F, U+2194-21B4, U+21B6-FFFF; }
+    @font-face { font-family: "Allo Friendly"; src: url("/fonts/AlloVariableFriendly-core.woff2") format("woff2"); font-weight: 400 800; font-display: swap; unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00BC-00BD, U+00D7, U+2013-2026, U+2039-203A, U+2190-2193, U+21B5; }
+    @font-face { font-family: "Allo Friendly"; src: url("/fonts/AlloVariableFriendly.woff2") format("woff2"); font-weight: 100 900; font-display: swap; unicode-range: U+0080-009F, U+00A1-00A8, U+00AA-00B6, U+00B8-00BB, U+00BE-00D6, U+00D8-024F, U+0370-04FF, U+2000-2012, U+2027-2038, U+203B-218F, U+2194-21B4, U+21B6-FFFF; }
+    :root {
+      color-scheme: dark;
+      --bg: #070709;
+      --surface: #121217;
+      --surface-2: #18181F;
+      --line: rgba(255, 255, 255, 0.08);
+      --line-2: rgba(255, 255, 255, 0.14);
+      --ink: #F5F4F0;
+      --ink-2: #B6B4AC;
+      --ink-3: #96948D;
+      --pop-ink: #1B0F45;
+      --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+      --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; overflow-x: hidden; overflow-x: clip; }
+    body {
+      background: var(--bg);
+      color: var(--ink-2);
+      font: 430 16.5px/1.68 "Allo Friendly", system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap { max-width: 820px; margin: 0 auto; padding: 0 24px 80px; }
+    header.nav {
+      display: flex; align-items: center; justify-content: space-between;
+      height: 72px; gap: 16px;
+    }
+    .brand { display: inline-flex; align-items: center; text-decoration: none; }
+    .brand-pop {
+      display: inline-flex;
+      font-family: "Allo", sans-serif;
+      font-variation-settings: "wght" 900, "ROND" 100, "opsz" 32;
+      font-size: 28px; line-height: 1; letter-spacing: -0.01em;
+      filter: drop-shadow(0.06em 0 0 #4A35FF) drop-shadow(-0.06em 0 0 #4A35FF) drop-shadow(0 0.06em 0 #4A35FF) drop-shadow(0 -0.06em 0 #4A35FF);
+    }
+    .brand-pop i {
+      font-style: normal; display: inline-block; margin-left: -0.04em;
+      -webkit-text-stroke: 0.2em #1B0F45; paint-order: stroke fill;
+      text-shadow: 0 0.09em 0 #1B0F45;
+    }
+    .brand-pop i:nth-child(1) { color: #FF5FA8; transform: rotate(-6deg); }
+    .brand-pop i:nth-child(2) { color: #FF9A2E; transform: translateY(-0.06em) rotate(4deg); }
+    .brand-pop i:nth-child(3) { color: #FFD93D; transform: rotate(-3deg); }
+    .brand-pop i:nth-child(4) { color: #8BEA3A; transform: translateY(-0.04em) rotate(5deg); }
+    .brand-pop i:nth-child(5) { color: #45D7FF; transform: rotate(-4deg); }
+    .brand-pop i:nth-child(6) { color: #FFC9A8; transform: translateY(-0.05em) rotate(6deg); }
+    .nav-actions { display: flex; align-items: center; gap: 10px; }
+    .nav-link {
+      color: var(--ink-2); text-decoration: none; font-size: 14.5px; font-weight: 500;
+      padding: 6px 10px; border-radius: 999px;
+      transition: color 0.18s var(--ease), background 0.18s var(--ease);
+    }
+    .nav-link:hover { color: var(--ink); background: rgba(255, 255, 255, 0.06); }
+    .btn-nav {
+      display: inline-flex; align-items: center; gap: 6px;
+      height: 36px; padding: 0 16px; border-radius: 999px;
+      background: var(--ink); color: #0B0B0D; text-decoration: none;
+      font-family: "Allo", sans-serif; font-variation-settings: "wght" 680, "ROND" 40, "opsz" 24;
+      font-size: 14px; letter-spacing: -0.01em;
+      transition: background 0.18s var(--ease), transform 0.22s var(--spring), box-shadow 0.18s var(--ease);
+    }
+    .btn-nav:hover {
+      background: #8BEA3A; color: var(--pop-ink);
+      transform: translateY(-1px) rotate(-1.2deg);
+      box-shadow: 0 3px 0 var(--pop-ink);
+    }
+    .crumb {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      margin: 28px 0 14px; font-size: 14px; color: var(--ink-3);
+    }
+    .crumb a { color: var(--ink-3); text-decoration: none; }
+    .crumb a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+    h1 {
+      margin: 0 0 18px; color: var(--ink);
+      font-family: "Allo", sans-serif;
+      font-variation-settings: "wght" 700, "ROND" 20, "opsz" 72;
+      font-size: clamp(36px, 6.2vw, 58px);
+      line-height: 1.02; letter-spacing: -0.036em;
+    }
+    .lede {
+      margin: 0 0 28px; max-width: 660px;
+      color: var(--ink-2); font-size: clamp(17px, 2vw, 19.5px); line-height: 1.58;
+    }
+    .cta-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 44px; }
+    .btn-primary {
+      display: inline-flex; align-items: center; gap: 8px;
+      height: 50px; padding: 0 24px; border-radius: 999px;
+      background: var(--ink); color: #0B0B0D; text-decoration: none;
+      font-family: "Allo", sans-serif; font-variation-settings: "wght" 700, "ROND" 40, "opsz" 24;
+      font-size: 16px; letter-spacing: -0.015em;
+      transition: background 0.18s var(--ease), transform 0.22s var(--spring), box-shadow 0.18s var(--ease);
+    }
+    .btn-primary:hover {
+      background: #FFD93D; color: var(--pop-ink);
+      transform: translateY(-2px) rotate(-1deg);
+      box-shadow: 0 4px 0 var(--pop-ink);
+    }
+    .btn-secondary {
+      display: inline-flex; align-items: center; gap: 6px;
+      height: 50px; padding: 0 22px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      box-shadow: inset 0 0 0 1px var(--line-2);
+      color: var(--ink); text-decoration: none;
+      font-family: "Allo", sans-serif; font-variation-settings: "wght" 620, "ROND" 40, "opsz" 24;
+      font-size: 15.5px; letter-spacing: -0.01em;
+      transition: background 0.18s var(--ease), transform 0.22s var(--spring), box-shadow 0.18s var(--ease);
+    }
+    .btn-secondary:hover {
+      background: #45D7FF; color: var(--pop-ink);
+      box-shadow: 0 4px 0 var(--pop-ink);
+      transform: translateY(-2px) rotate(1deg);
+    }
+    /* Visual keyboard sampler preview (pure CSS, zero JS) */
+    .board-card {
+      margin: 0 0 48px; padding: 22px;
+      border-radius: 20px; background: var(--surface);
+      box-shadow: inset 0 0 0 1px var(--line);
+    }
+    .board-head {
+      display: flex; align-items: baseline; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap; margin-bottom: 16px;
+    }
+    .board-head strong {
+      color: var(--ink); font-family: "Allo", sans-serif;
+      font-variation-settings: "wght" 680, "ROND" 20, "opsz" 24;
+      font-size: 18px; letter-spacing: -0.02em;
+    }
+    .board-head span { color: var(--ink-3); font-size: 14px; }
+    .keys-grid {
+      display: grid; grid-template-columns: repeat(8, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .k {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      min-height: 56px; padding: 6px 4px; border-radius: 12px;
+      background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line);
+      font-family: "Allo", sans-serif; font-variation-settings: "wght" 700, "ROND" 60, "opsz" 24;
+      color: var(--ink-2); font-size: 16px; line-height: 1.1;
+    }
+    .k small {
+      margin-top: 4px; font-family: "Allo Friendly", sans-serif;
+      font-size: 11px; font-weight: 500; color: var(--ink-3);
+    }
+    .k.on { box-shadow: 0 3px 0 #1B0F45; color: #120A2E; }
+    .k.on small { color: #1B0F45; font-weight: 600; }
+    .k.c1 { background: color-mix(in srgb, #FF5FA8 82%, #202027); }
+    .k.c2 { background: color-mix(in srgb, #FF9A2E 82%, #202027); }
+    .k.c3 { background: color-mix(in srgb, #FFD93D 84%, #202027); }
+    .k.c4 { background: color-mix(in srgb, #8BEA3A 82%, #202027); }
+    .k.c5 { background: color-mix(in srgb, #45D7FF 84%, #202027); }
+    .k.c6 { background: color-mix(in srgb, #FFC9A8 86%, #202027); }
+    h2 {
+      margin: 48px 0 14px; color: var(--ink);
+      font-family: "Allo", sans-serif;
+      font-variation-settings: "wght" 680, "ROND" 20, "opsz" 48;
+      font-size: clamp(24px, 3.6vw, 32px);
+      line-height: 1.12; letter-spacing: -0.03em;
+    }
+    h3 {
+      margin: 0 0 6px; color: var(--ink);
+      font-family: "Allo", sans-serif;
+      font-variation-settings: "wght" 660, "ROND" 20, "opsz" 28;
+      font-size: 19px; line-height: 1.2; letter-spacing: -0.02em;
+    }
+    p { margin: 0 0 16px; }
+    a { color: var(--ink); text-underline-offset: 3px; }
+    .grid {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px; margin: 20px 0 12px;
+    }
+    .card {
+      padding: 20px 22px; border-radius: 18px;
+      background: var(--surface); box-shadow: inset 0 0 0 1px var(--line);
+    }
+    .card p { margin: 0; font-size: 15.5px; color: var(--ink-2); }
+    .spec-list { list-style: none; padding: 0; margin: 16px 0; display: grid; gap: 10px; }
+    .spec-list li {
+      padding: 14px 18px; border-radius: 14px;
+      background: var(--surface); box-shadow: inset 0 0 0 1px var(--line);
+    }
+    .spec-list strong { color: var(--ink); font-weight: 600; }
+    .faq { display: grid; gap: 10px; margin: 18px 0 0; }
+    details {
+      padding: 16px 20px; border-radius: 16px;
+      background: var(--surface); box-shadow: inset 0 0 0 1px var(--line);
+    }
+    summary {
+      cursor: pointer; color: var(--ink); font-weight: 580; font-size: 16.5px;
+      list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    }
+    summary::-webkit-details-marker { display: none; }
+    summary::after { content: "+"; color: var(--ink-3); font-size: 20px; line-height: 1; }
+    details[open] summary::after { content: "−"; color: var(--ink); }
+    details p { margin: 12px 0 0; font-size: 15.5px; }
+    .closing-box {
+      margin-top: 52px; padding: 28px 26px; border-radius: 22px;
+      background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-2);
+      display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap;
+    }
+    .closing-box h2 { margin: 0 0 6px; font-size: clamp(22px, 3vw, 28px); }
+    .closing-box p { margin: 0; max-width: 460px; font-size: 15.5px; }
+    footer.foot {
+      margin-top: 56px; padding-top: 22px; border-top: 1px solid var(--line);
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+      font-size: 14px; color: var(--ink-3);
+    }
+    .foot-links { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+    .foot-links a { color: var(--ink-2); text-decoration: none; }
+    .foot-links a:hover { color: var(--ink); }
+    a:focus-visible { outline: 2px solid #FFD93D; outline-offset: 3px; border-radius: 6px; }
+    @media (max-width: 600px) {
+      .wrap { padding: 0 20px 64px; }
+      .grid { grid-template-columns: 1fr; gap: 12px; }
+      .keys-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+      .board-card { padding: 16px; }
+      .closing-box { padding: 22px 20px; }
+      .nav-link { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .btn-nav, .btn-primary, .btn-secondary { transition: none; }
+      .btn-nav:hover, .btn-primary:hover, .btn-secondary:hover { transform: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="nav">
+      <a class="brand" href="/" aria-label="samppl">
+        <span class="brand-pop" aria-hidden="true"><i>s</i><i>a</i><i>m</i><i>p</i><i>p</i><i>l</i></span>
+      </a>
+      <div class="nav-actions">
+        <a class="nav-link" href="/how-to-sample-a-song">How to sample</a>
+        <a class="nav-link" href="/how-to-chop-samples">Chopping guide</a>
+        <a class="btn-nav" href="https://app.samppl.space/">Open app <span aria-hidden="true">→</span></a>
+      </div>
+    </header>
+
+    <main>
+      <nav class="crumb" aria-label="Breadcrumb">
+        <a href="/">samppl</a>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page">Online music sampler</span>
+      </nav>
+
+      <h1>An online music sampler built for your keyboard.</h1>
+      <p class="lede">Load any song and play its moments like a real sampler right inside your browser. Every key triggers a different slice, holds for as long as you hold it, and lets you record a beat and share it as a link.</p>
+
+      <div class="cta-row">
+        <a class="btn-primary" href="https://app.samppl.space/">Start sampling <span aria-hidden="true">→</span></a>
+        <a class="btn-secondary" href="/how-to-sample-a-song">Read the sampling guide</a>
+      </div>
+
+      <figure class="board-card" role="img" aria-label="Illustration of a browser keyboard sampler mapping keys to different moments in a song">
+        <div class="board-head" aria-hidden="true">
+          <strong>Every key holds a slice</strong>
+          <span>Hold to play · tap to chop</span>
+        </div>
+        <div class="keys-grid" aria-hidden="true">
+          <div class="k on c1">Q<small>0:08</small></div>
+          <div class="k">W<small>0:12</small></div>
+          <div class="k on c2">E<small>0:19</small></div>
+          <div class="k">R<small>0:24</small></div>
+          <div class="k on c3">A<small>0:31</small></div>
+          <div class="k on c4">S<small>0:44</small></div>
+          <div class="k">D<small>0:52</small></div>
+          <div class="k on c5">F<small>1:06</small></div>
+          <div class="k">Z<small>1:14</small></div>
+          <div class="k on c6">X<small>1:22</small></div>
+          <div class="k">C<small>1:35</small></div>
+          <div class="k">V<small>1:48</small></div>
+          <div class="k">U<small>2:01</small></div>
+          <div class="k">I<small>2:15</small></div>
+          <div class="k">J<small>2:28</small></div>
+          <div class="k">K<small>2:40</small></div>
+        </div>
+      </figure>
+
+      <h2>What makes a good browser sampler</h2>
+      <p>Most music samplers lock you behind desktop installs, audio file hunting, and plugin menus before you play a single note. samppl strips the workflow down to the part that feels like playing an instrument: pick a song, map slices across your keys, and find a groove in seconds.</p>
+
+      <div class="grid">
+        <article class="card">
+          <h3>36 keys on desktop, 16 pads on phone</h3>
+          <p>Type across your full QWERTY keyboard on a laptop or tap big, responsive drum-style pads on mobile and tablet.</p>
+        </article>
+        <article class="card">
+          <h3>Hold-to-play gate</h3>
+          <p>A slice plays for exactly as long as your finger stays on the key, and cuts cleanly the moment you release or hit the next chop.</p>
+        </article>
+        <article class="card">
+          <h3>One-tap Shuffle</h3>
+          <p>Stuck on a loop? Hit Shuffle to scatter fresh slice positions across the board and uncover unexpected grooves.</p>
+        </article>
+        <article class="card">
+          <h3>Built-in BPM metronome</h3>
+          <p>Tap a tempo or dial in an exact BPM so your chops stay tight while you jam or record a take.</p>
+        </article>
+        <article class="card">
+          <h3>Record &amp; replay takes</h3>
+          <p>Hit Record, play your rhythm live, and replay the exact sequence of key presses and hold lengths right away.</p>
+        </article>
+        <article class="card">
+          <h3>Share a flip as a short link</h3>
+          <p>Send a link to a friend — it plays your beat straight on their screen, and then they can jam on your slices.</p>
+        </article>
+      </div>
+
+      <h2>Who uses an online sampler</h2>
+      <ul class="spec-list">
+        <li><strong>Beatmakers sketching ideas fast:</strong> test whether a vocal hook, chord stab, or drum break flips cleanly before opening a full DAW.</li>
+        <li><strong>Beginners learning rhythm and chopping:</strong> practice timing, phrasing, and pad ergonomics on any laptop or phone without buying hardware.</li>
+        <li><strong>Friends trading flips:</strong> chop a favourite track in thirty seconds, record a quick groove, and drop the link in a group chat.</li>
+      </ul>
+
+      <h2>Learn the craft</h2>
+      <p>New to sampling or want tighter flips? Start with our plain-English walkthrough on <a href="/how-to-sample-a-song">how to sample a song step by step</a>, or dig into timing, transients, and pad patterns in the <a href="/how-to-chop-samples">guide to chopping samples</a>.</p>
+
+      <h2>Common questions</h2>
+      <div class="faq">
+        <details open>
+          <summary>Is samppl a free online music sampler?</summary>
+          <p>Yes. You can load songs, adjust slice points, play with the metronome, record beats, and share short links completely free in your browser — no download and no account required.</p>
+        </details>
+        <details>
+          <summary>Do I need a MIDI controller or audio interface?</summary>
+          <p>No. On desktop, your computer keyboard is your 36-key sampler. On phones and tablets, samppl gives you a 16-pad touch layout built for thumb and finger drumming.</p>
+        </details>
+        <details>
+          <summary>Can I change how long each slice plays?</summary>
+          <p>Yes. By default every key uses hold-to-play (gate mode), so a slice stops when you lift your finger. You can also choose fixed lengths (0.25s, 0.5s, 1s, or 2s) or nudge any key's start timestamp on the timeline.</p>
+        </details>
+        <details>
+          <summary>Does samppl download or store audio files?</summary>
+          <p>No. Audio streams through official embedded players and is never ripped or saved. A saved or shared samppl only stores the song reference, your key timestamps, and when each key was pressed.</p>
+        </details>
+      </div>
+
+      <section class="closing-box">
+        <div>
+          <h2>Ready to flip a track?</h2>
+          <p>Open the sampler, pick any song, and tap a few keys until a groove shows up.</p>
+        </div>
+        <a class="btn-primary" href="https://app.samppl.space/">Open samppl <span aria-hidden="true">→</span></a>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div class="foot-links">
+        <a href="/">Home</a>
+        <a href="https://app.samppl.space/">Open app</a>
+        <a href="/how-to-sample-a-song">How to sample a song</a>
+        <a href="/how-to-chop-samples">How to chop samples</a>
+        <a href="/privacy">Privacy</a>
+      </div>
+      <span>© 2026 samppl</span>
+    </footer>
+  </div>
+</body>
+</html>

@@ -6,6 +6,10 @@
   'use strict';
 
   var gate = document.getElementById('gate');
+  var docSite = document.documentElement.getAttribute('data-site');
+  var localSite = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
+    ? new URLSearchParams(location.search).get('site') : null;
+  if (docSite === 'app' || localSite === 'app' || !gate || gate.hidden || gate.classList.contains('is-share')) return;
 
   // Local preview of accent options: http://localhost:8123/?site=landing&accent=lime
   if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
@@ -142,22 +146,9 @@
   }
 
   /* ------------------------------------------------------------------------
-     1. Interactive Shadow-S Vinyl Brand Marks (Nav, Footer, App Topbar)
-     Pointer moves tilt specular lighting across the grooves; click scratches.
+     1. Nav logo: smooth scroll to top of landing page on click
   ------------------------------------------------------------------------ */
   document.querySelectorAll('.brand').forEach(function (brand) {
-    var sweep = brand.querySelector('.vinyl-light-sweep');
-    brand.addEventListener('pointermove', function (e) {
-      if (!sweep || prefersReduced) return;
-      var rect = brand.getBoundingClientRect();
-      var nx = ((e.clientX - rect.left) / Math.max(rect.width, 1)) * 2 - 1;
-      var ny = ((e.clientY - rect.top) / Math.max(rect.height, 1)) * 2 - 1;
-      var deg = nx * 28 + ny * 16;
-      sweep.style.transform = 'rotate(' + deg.toFixed(1) + 'deg)';
-    });
-    brand.addEventListener('pointerleave', function () {
-      if (sweep) sweep.style.transform = '';
-    });
     brand.addEventListener('click', function (e) {
       if (brand.tagName === 'A' && brand.getAttribute('href') === '/' && gate && !gate.hidden) {
         e.preventDefault();
@@ -165,8 +156,6 @@
       }
     });
   });
-
-  if (!gate) return;
 
   /* ------------------------------------------------------------------------
      2. Sticky Nav Blur + Smooth Anchor Scroll inside .gate
@@ -447,14 +436,21 @@
     resizeCanvas();
     window.addEventListener('resize', resizeCanvas);
 
+    var footerRaf = 0;
+    function startFooterLoop() {
+      if (footerRaf || !footerVisible || gate.hidden || gate.classList.contains('is-out')) return;
+      footerRaf = requestAnimationFrame(renderFooter);
+    }
+
     if ('IntersectionObserver' in window) {
       var fio = new IntersectionObserver(function (entries) {
         footerVisible = entries[0] && entries[0].isIntersecting;
-        if (footerVisible) resizeCanvas();
+        if (footerVisible) { resizeCanvas(); startFooterLoop(); }
       }, { root: gate, threshold: 0.01 });
       fio.observe(footerStage);
     } else {
       footerVisible = true;
+      startFooterLoop();
     }
 
     function updateWordmarkKinetic(clientX, clientY) {
@@ -506,8 +502,9 @@
     var ACC = accentRgb();
     var GLOW = cssRgb('--p-ink', [74, 53, 255]);
     function renderFooter(now) {
-      requestAnimationFrame(renderFooter);
+      footerRaf = 0;
       if (!footerVisible || gate.hidden || gate.classList.contains('is-out')) return;
+      footerRaf = requestAnimationFrame(renderFooter);
 
       var t = (now - startTime) * 0.001;
       ctx2d.clearRect(0, 0, cw, ch);
@@ -569,12 +566,14 @@
       }
     }
 
-    requestAnimationFrame(renderFooter);
+    startFooterLoop();
   }
 })();
 
 /* "Hear a beat" in the hero scrolls to the demo and starts it. */
 (function () {
+  var gate = document.getElementById('gate');
+  if (!gate || gate.hidden || gate.classList.contains('is-share')) return;
   var hear = document.getElementById('hearLink');
   var play = document.getElementById('demoPlay');
   if (!hear || !play) return;
@@ -600,12 +599,15 @@
    Each one opens the app straight on that song.
 ------------------------------------------------------------------------ */
 (function () {
+  var gate = document.getElementById('gate');
+  var site = document.documentElement.getAttribute('data-site');
+  var local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? new URLSearchParams(location.search).get('site') : null;
+  if (site === 'app' || local === 'app' || !gate || gate.hidden || gate.classList.contains('is-share')) return;
   var wrap = document.getElementById('heroFloats');
   if (!wrap) return;
   var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // Where the app lives (samppl.space -> app.samppl.space; local preview -> ?site=app)
-  var local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? new URLSearchParams(location.search).get('site') : null;
   var appUrl = document.documentElement.getAttribute('data-app-url') || (local === 'landing' ? '/?site=app' : '/');
 
   // [youtube id, title, artist, slot]
@@ -724,6 +726,10 @@
    Set HERO_BURST to false to keep the logo but drop the burst.
 ------------------------------------------------------------------------ */
 (function () {
+  var gate = document.getElementById('gate');
+  var site = document.documentElement.getAttribute('data-site');
+  var local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? new URLSearchParams(location.search).get('site') : null;
+  if (site === 'app' || local === 'app' || !gate || gate.hidden || gate.classList.contains('is-share')) return;
   var HERO_BURST = true;
   if (!HERO_BURST) return;
   var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;

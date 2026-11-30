@@ -13,6 +13,9 @@ node_modules/
 # Claude Code: personal settings (shared .claude/launch.json stays in)
 .claude/settings.local.json
 
+# Build output: hashed, minified assets (rebuilt by scripts/build.mjs on every deploy)
+public/v/
+
 # Development screenshots
 screenshots/
 

@@ -3,20 +3,38 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="samppl turns any song on YouTube or SoundCloud into an instrument. Hold keys to play its parts, record a samppl, send it to a friend.">
+  <title>samppl — Easy Online Music Sampler</title>
+  <meta name="description" content="Turn any song into a playable keyboard sampler right in your browser. Chop moments, hold keys to play, record a beat, and share a link — free, nothing to install.">
   <meta name="theme-color" content="#070709">
-  <meta property="og:title" content="samppl — turn any song into an instrument">
-  <meta property="og:description" content="Hold keys to play parts of any song. Record a samppl and send it to a friend.">
-  <title>samppl — turn any song into an instrument</title>
-  <link rel="preload" href="/fonts/AlloVariableFriendly.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="/fonts/AlloVariable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%234A35FF'/%3E%3Ctext x='32' y='47' text-anchor='middle' font-family='Arial Rounded MT Bold%2CArial%2Csans-serif' font-weight='900' font-size='52' fill='%23FFC9A8' stroke='%231B0F45' stroke-width='7' stroke-linejoin='round' paint-order='stroke'%3Es%3C/text%3E%3C/svg%3E">
+  <link rel="canonical" href="https://samppl.space/">
+  <meta property="og:site_name" content="samppl">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://samppl.space/">
+  <meta property="og:title" content="samppl — Easy Online Music Sampler">
+  <meta property="og:description" content="Turn any song into a playable keyboard sampler right in your browser. Chop moments, record beats, and share a link in seconds.">
+  <meta property="og:image" content="https://samppl.space/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="samppl — easy online keyboard music sampler">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="samppl — Easy Online Music Sampler">
+  <meta name="twitter:description" content="Turn any song into a playable keyboard sampler right in your browser. Chop moments, record beats, and share a link in seconds.">
+  <meta name="twitter:image" content="https://samppl.space/og.png">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest" data-app-only>
+  <link rel="preload" href="/fonts/AlloVariableFriendly-core.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/AlloVariable-core.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preconnect" href="https://i.ytimg.com">
+  <link rel="preconnect" href="https://www.youtube.com" data-app-only>
+  <link rel="preconnect" href="https://s.ytimg.com" data-app-only>
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/landing.css">
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"samppl","alternateName":"samppl easy online music sampler","url":"https://samppl.space/"},{"@type":"WebApplication","name":"samppl","url":"https://app.samppl.space/","applicationCategory":"MultimediaApplication","applicationSubCategory":"Music Sampler","operatingSystem":"Web, Desktop, iOS, Android","browserRequirements":"Requires JavaScript","isAccessibleForFree":true,"image":"https://samppl.space/og.png","description":"Easy free online music sampler that turns any song into a playable keyboard instrument right in your browser.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"featureList":["Turn any song into a playable 16-pad or 36-key keyboard sampler","Hold keys to play slices and chop moments in your browser","Built-in BPM metronome with tap tempo","Record beats and share short links","Free to use with nothing to install"]}]}</script>
 </head>
 <body class="gate-open" data-layout="36">
-
-  <div class="ambient" id="ambient" aria-hidden="true"></div>
+  <script>if(matchMedia('(hover:none) and (pointer:coarse)').matches||innerWidth<=760)document.body.dataset.layout='16'</script>
 
   <!-- ============ GATE / LANDING ============
        First visit: modern dark Luma-inspired interactive landing page.
@@ -67,7 +85,7 @@
             <div class="demo-head">
               <img class="demo-thumb" id="demoThumb" src="https://i.ytimg.com/vi/5yBBaK1vGh4/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer">
               <div class="demo-song">
-                <span class="demo-title-row"><b id="demoSongTitle">Just for Now</b><span class="demo-burst"><svg class="burst-bg" viewBox="0 0 120 72" aria-hidden="true"><polygon points="60.0,2.0 67.8,14.4 79.1,9.0 82.2,17.7 102.7,11.0 93.3,23.8 108.2,24.3 99.2,31.7 116.8,36.0 99.2,40.3 105.0,46.9 93.3,48.2 103.5,61.5 82.2,54.3 80.4,64.9 67.8,57.6 60.0,70.0 52.2,57.6 40.5,63.6 37.8,54.3 17.8,60.8 26.7,48.2 11.8,47.7 20.8,40.3 3.7,36.0 20.8,31.7 14.5,24.9 26.7,23.8 16.9,10.8 37.8,17.7 39.4,6.8 52.2,14.4" fill="none" stroke="#FF5FA8" stroke-width="7" stroke-linejoin="round"/><polygon points="60.0,2.0 67.8,14.4 79.1,9.0 82.2,17.7 102.7,11.0 93.3,23.8 108.2,24.3 99.2,31.7 116.8,36.0 99.2,40.3 105.0,46.9 93.3,48.2 103.5,61.5 82.2,54.3 80.4,64.9 67.8,57.6 60.0,70.0 52.2,57.6 40.5,63.6 37.8,54.3 17.8,60.8 26.7,48.2 11.8,47.7 20.8,40.3 3.7,36.0 20.8,31.7 14.5,24.9 26.7,23.8 16.9,10.8 37.8,17.7 39.4,6.8 52.2,14.4" fill="#FFC9A8" stroke="#1B0F45" stroke-width="3" stroke-linejoin="round"/></svg><span class="brand-pop demo-pop" aria-hidden="true"><i>s</i><i>a</i><i>m</i><i>p</i><i>p</i><i>l</i></span><span class="demo-pop-d" aria-hidden="true">’d</span></span><span class="vh">samppl’d</span></span>
+                <span class="demo-title-row"><b id="demoSongTitle">Just for Now</b><span class="demo-samppld" aria-hidden="true"><span class="brand-pop demo-pop"><i>s</i><i>a</i><i>m</i><i>p</i><i>p</i><i>l</i></span><span class="demo-pop-d">’d</span></span><span class="vh">samppl’d</span></span>
                 <span id="demoSongSub">Imogen Heap</span>
               </div>
               <button type="button" class="demo-play" id="demoPlay">
@@ -198,6 +216,8 @@
               <nav class="l-footer-links" aria-label="Footer">
                 <button type="button" class="js-start">Open the app</button>
                 <a href="#hear" class="js-hear">Live demo</a>
+                <a href="/online-sampler">Online sampler</a>
+                <a href="/how-to-sample-a-song">How to sample</a>
                 <a href="/privacy">Privacy</a>
                 <a href="mailto:priyanujbora01@gmail.com">Contact</a>
               </nav>
@@ -223,13 +243,26 @@
     </div>
   </div>
 
+  <!-- ============ FULL-SCREEN LOADER (app only) ============
+       Fills the samppl wordmark left-to-right as keys warm up. -->
+  <div class="app-loader" id="appLoader" role="status" aria-live="polite">
+    <span class="vh">Loading samppl</span>
+    <div class="loader-stage">
+      <div class="loader-logo" aria-hidden="true">
+        <span class="brand-pop loader-logo-ghost"><i>s</i><i>a</i><i>m</i><i>p</i><i>p</i><i>l</i></span>
+        <span class="brand-pop loader-logo-fill" id="loaderFill"><i>s</i><i>a</i><i>m</i><i>p</i><i>p</i><i>l</i></span>
+      </div>
+      <p class="loader-caption" id="loaderCaption">Chopping the song into tiny moments…</p>
+    </div>
+  </div>
+
   <!-- ============ TOP BAR ============ -->
   <header class="topbar">
-    <div class="brand" aria-label="samppl"><span class="brand-pop" aria-hidden="true"><i>s</i><i>a</i><i>m</i><i>p</i><i>p</i><i>l</i></span></div>
+    <div class="brand"><span class="brand-pop" aria-hidden="true"><i>s</i><i>a</i><i>m</i><i>p</i><i>p</i><i>l</i></span><span class="vh">samppl</span></div>
 
     <form class="omnibox" id="omnibox" role="search" autocomplete="off">
       <svg class="ico omni-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"/><path d="M21 21l-6 -6"/></svg>
-      <input id="omniInput" type="text" placeholder="Search a song, or paste a YouTube or SoundCloud link" spellcheck="false" aria-label="Search a song, or paste a YouTube or SoundCloud link">
+      <input id="omniInput" type="text" placeholder="Search a song, or paste a link" spellcheck="false" aria-label="Search a song, or paste a YouTube or SoundCloud link">
       <kbd class="omni-kbd" aria-hidden="true">↵</kbd>
       <div class="omni-panel" id="omniPanel" hidden></div>
     </form>
@@ -251,7 +284,7 @@
       </button>
       <button type="button" class="btn btn-quiet signin-btn" id="topSignIn" hidden data-tip="Save your samppls to your account">
         <svg class="g-logo" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
-        <span id="topSignInLabel">Sign in with Google</span>
+        <span id="topSignInLabel">Sign in<span class="signin-with"> with Google</span></span>
       </button>
       <button type="button" class="icon-btn" id="settingsBtn" aria-label="Menu" hidden aria-haspopup="menu" aria-expanded="false">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M4 6l8 0"/><path d="M16 6l4 0"/><path d="M8 12m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M4 12l2 0"/><path d="M10 12l10 0"/><path d="M17 18m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M4 18l11 0"/><path d="M19 18l1 0"/></svg>
@@ -280,13 +313,40 @@
   <main class="stage">
 
     <section class="screen">
-      <div class="player-frame"><div id="player0"></div><div class="sc-screen" id="scScreen"></div></div>
+      <div class="player-frame"><div id="player0"></div><div class="sc-screen" id="scScreen"></div><div class="au-screen" id="auScreen" aria-hidden="true"><canvas class="au-wave" id="auWave"></canvas><span class="au-live"><i></i>Recording</span></div><div class="video-hint" id="videoHint" aria-live="polite"></div><div class="src-card" id="srcCard">
+        <div class="src-title">What do you want to sample?</div>
+        <div class="src-stickers">
+          <button type="button" class="dock-side src-side" id="srcUpload" aria-label="Upload an audio file">
+            <span class="dock-ico" style="--pop: var(--pop-yellow)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"/><path d="M7 9l5 -5l5 5"/><path d="M12 4l0 12"/></svg></span>
+            <span>Upload</span>
+          </button>
+          <div class="src-micwrap">
+            <button type="button" class="mic-btn src-mic" id="srcRecord" aria-label="Record a sound">
+              <svg class="mic-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1 -6 0z"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v4"/><path d="M8 21h8"/></svg>
+            </button>
+            <span class="src-cap">Record</span>
+          </div>
+          <button type="button" class="dock-side src-side" id="srcSong" aria-label="Find a song">
+            <span class="dock-ico" style="--pop: var(--pop-cyan)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"/><path d="M21 21l-6 -6"/></svg></span>
+            <span>Song</span>
+          </button>
+        </div>
+        <div class="src-foot">
+          <button type="button" class="src-link" id="srcResume" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13 -8z"/></svg><span>Continue</span></button>
+          <button type="button" class="src-link" id="srcBeats"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M13 17a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M9 17v-13h10v13"/><path d="M9 8h10"/></svg><span>My samppls</span><i class="src-count" id="srcBeatsCount" hidden>0</i></button>
+        </div>
+        <div class="src-hint">any sound, any file, any song<span class="src-hint-drop"> · or drop a file here</span></div>
+      </div></div>
     </section>
 
     <section class="info" aria-label="Song">
+      <div class="info-empty" aria-hidden="true">
+        <span class="info-empty-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        <span>Your key map shows up here</span>
+      </div>
       <div class="np">
         <div class="np-title" id="videoTitle">Loading…</div>
-        <div class="np-sub" id="videoSub"></div>
+        <div class="np-sub" id="videoSub">&#160;</div>
       </div>
 
       <div class="timeline" id="timeline">
@@ -299,7 +359,8 @@
           </button>
           </span>
         </div>
-        <div class="tl-track" id="tlTrack" data-tip="Drag a mark to move that key"></div>
+        <div class="src-tabs" id="srcTabs" hidden></div>
+        <div class="tl-track" id="tlTrack" data-tip="Drag a mark to move that key"><canvas class="tl-wave" id="tlWave" aria-hidden="true"></canvas></div>
         <div class="tl-times"><span>0:00</span><span id="tlEnd">0:00</span></div>
       </div>
 
@@ -330,18 +391,56 @@
           <div class="opt">
             <span class="opt-label" id="lenLabel">Sound</span>
             <div class="seg" id="lengthSeg" role="radiogroup" aria-labelledby="lenLabel">
-              <button type="button" role="radio" data-len="0" data-tip="Plays for as long as you hold the key">Hold</button>
-              <button type="button" role="radio" data-len="0.25" data-tip="Every hit plays ¼ second">¼s</button>
-              <button type="button" role="radio" data-len="0.5" data-tip="Every hit plays ½ second">½s</button>
-              <button type="button" role="radio" data-len="1" data-tip="Every hit plays 1 second">1s</button>
-              <button type="button" role="radio" data-len="2" data-tip="Every hit plays 2 seconds">2s</button>
+              <button type="button" role="radio" aria-checked="true" data-len="0" data-tip="Plays for as long as you hold the key">Hold</button>
+              <button type="button" role="radio" aria-checked="false" data-len="0.25" data-tip="Every hit plays ¼ second">¼s</button>
+              <button type="button" role="radio" aria-checked="false" data-len="0.5" data-tip="Every hit plays ½ second">½s</button>
+              <button type="button" role="radio" aria-checked="false" data-len="1" data-tip="Every hit plays 1 second">1s</button>
+              <button type="button" role="radio" aria-checked="false" data-len="2" data-tip="Every hit plays 2 seconds">2s</button>
             </div>
           </div>
           <div class="opt">
             <span class="opt-label" id="layoutLabel">Keys</span>
             <div class="seg" id="layoutSeg" role="radiogroup" aria-labelledby="layoutLabel">
-              <button type="button" role="radio" data-layout="16" data-tip="A 4×4 pad grid">16</button>
-              <button type="button" role="radio" data-layout="36" data-tip="Every letter and number">All 36</button>
+              <button type="button" role="radio" aria-checked="false" data-layout="16" data-tip="A 4×4 pad grid">16</button>
+              <button type="button" role="radio" aria-checked="true" data-layout="36" data-tip="Every letter and number">36</button>
+            </div>
+          </div>
+          <div class="opt metro" id="metroWrap">
+            <div class="metro-pill" id="metroPill">
+              <button type="button" class="metro-open" id="metroOpen" aria-expanded="false" aria-controls="metroPop" data-tip="Metronome">
+                <span class="metro-dot" id="metroDot" aria-hidden="true"></span>
+                <svg class="ico metro-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 20h13l-3.2-15a1 1 0 0 0-1-.75h-4.6a1 1 0 0 0-1 .75L5.5 20z"/><path d="M12 16l4.5-9.5"/><path d="M8.5 16h7"/></svg>
+                <span class="vh">Metronome </span><span class="metro-bpm-txt" id="metroBpmTxt">100</span>
+                <svg class="ico metro-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6l6 -6"/></svg>
+              </button>
+            </div>
+            <div class="metro-pop" id="metroPop" hidden role="dialog" aria-label="Metronome">
+              <div class="metro-head">
+                <div class="metro-beats" id="metroBeats" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+                <button type="button" class="metro-tap" id="metroTap">Tap</button>
+              </div>
+              <div class="metro-row">
+                <button type="button" class="icon-btn sm" id="metroDown" aria-label="Slower">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
+                </button>
+                <div class="metro-readout">
+                  <input type="text" inputmode="numeric" id="metroInput" class="metro-input" value="100" aria-label="Beats per minute" maxlength="3">
+                  <span class="metro-unit">BPM</span>
+                </div>
+                <button type="button" class="icon-btn sm" id="metroUp" aria-label="Faster">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+                </button>
+              </div>
+              <div class="metro-foot">
+                <button type="button" class="metro-chip" id="metroAccent" aria-pressed="true">4/4 accent</button>
+                <button type="button" class="metro-chip" id="metroVol">Medium</button>
+                <button type="button" class="metro-chip metro-snap" id="metroSnap" aria-pressed="false">Snap to beat · off</button>
+              </div>
+              <button type="button" class="btn btn-primary metro-start" id="metroToggle" aria-pressed="false">
+                <svg class="ico ico-play" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M7 4.7v14.6a1 1 0 0 0 1.5.86l12-7.3a1 1 0 0 0 0-1.72l-12-7.3A1 1 0 0 0 7 4.7z"/></svg>
+                <svg class="ico ico-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></svg>
+                <span id="metroToggleLabel">Start</span>
+              </button>
             </div>
           </div>
         </div>
@@ -353,6 +452,13 @@
               <svg class="ico ico-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></svg>
               <span id="takePlayLabel">Play samppl</span>
               <span class="take-len" id="takeLen">0.0s</span>
+            </button>
+            <button type="button" class="btn btn-quiet take-layer" id="takeLayer" data-tip="Loop it and play on top">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l-8 4l8 4l8 -4l-8 -4"/><path d="M4 12l8 4l8 -4"/><path d="M4 16l8 4l8 -4"/></svg>
+              <span id="takeLayerLabel">Layer</span>
+            </button>
+            <button type="button" class="icon-btn sm" id="takeUndo" aria-label="Undo the last layer" data-tip="Undo the last layer" hidden>
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14l-4 -4l4 -4"/><path d="M5 10h11a4 4 0 1 1 0 8h-1"/></svg>
             </button>
             <button type="button" class="icon-btn sm" id="takeClear" aria-label="Clear samppl from the keys" data-tip="Clear from the keys (it stays in My samppls)">
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg>
@@ -374,20 +480,87 @@
 
       <div class="board-wrap">
         <div class="board" id="board"></div>
+        <div class="keys-status" id="keysStatus" aria-live="polite"></div>
         <div class="hint" id="hint" aria-hidden="true">Hold any key to play it · <kbd>Space</kbd> stops everything</div>
         <button type="button" class="focus-shield" id="focusShield" hidden>
           <span class="shield-title">Click here to keep playing</span>
           <span class="shield-sub">Your keys went to the video player</span>
         </button>
       </div>
+      <!-- SAMPLE ANYTHING: a floating pill right under the keys (never on
+           top of them): My samppls · mic (tap to record) · Upload. -->
+      <div class="mic-dock" id="micDock" data-mode="idle">
+        <div class="coach" id="coach" hidden role="note">
+          <span><b>Tap the mic</b> to sample any sound around you, or <b>upload</b> a file. Songs? Search up top.</span>
+          <button type="button" class="coach-x" id="coachClose" aria-label="Got it">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <button type="button" class="dock-side" id="dockBeats" aria-label="My samppls">
+          <span class="dock-ico">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M13 17a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M9 17v-13h10v13"/><path d="M9 8h10"/></svg>
+            <i class="dock-count" id="dockBeatsCount" hidden>0</i>
+          </span>
+          <span>My samppls</span>
+        </button>
+        <div class="mic-wrap">
+          <button type="button" class="mic-btn" id="micBtn" aria-label="Record a sound">
+            <svg class="mic-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1 -6 0z"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v4"/><path d="M8 21h8"/></svg>
+            <span class="mic-stop" aria-hidden="true"></span>
+          </button>
+          <span class="mic-cap" id="micCap">Sample</span>
+        </div>
+        <button type="button" class="dock-side" id="fileBtn" aria-label="Upload an audio file">
+          <span class="dock-ico">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"/><path d="M7 9l5 -5l5 5"/><path d="M12 4l0 12"/></svg>
+          </span>
+          <span>Upload</span>
+        </button>
+        <input type="file" id="fileInput" accept="audio/*,video/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.opus,.flac,.webm,.mp4" hidden>
+      </div>
     </section>
   </main>
 
+
   <footer class="footer">
-    Plays through YouTube's and SoundCloud's official players — nothing is downloaded or recorded. Clear samples with the rights holders before releasing music. Not affiliated with YouTube or SoundCloud. · <a href="/privacy">Privacy</a>
+    Songs play through YouTube's and SoundCloud's official players — nothing is downloaded. Your recordings and files stay on your device unless you share them. Clear samples with the rights holders before releasing music. Not affiliated with YouTube or SoundCloud. · <a href="/privacy">Privacy</a>
   </footer>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- ============ ADD OR START FRESH ============
+       Shown when a new own sound arrives while something is already on the keys. -->
+  <div class="add-sheet" id="addSheet" hidden role="dialog" aria-modal="true" aria-labelledby="addSheetTitle">
+    <div class="add-card">
+      <div class="add-head">
+        <div>
+          <h2 id="addSheetTitle">Add this sound to your keys?</h2>
+          <p class="add-sub" id="addSheetSub"></p>
+        </div>
+        <button type="button" class="icon-btn sm" id="addSheetClose" aria-label="Cancel">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="add-opts">
+        <button type="button" class="add-opt" data-role="melody">
+          <span class="add-ico add-ico-melody" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 17a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M13 17a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M9 17v-13h10v13"/><path d="M9 8h10"/></svg></span>
+          <span class="add-txt"><b>Melody</b><small>top row</small></span>
+        </button>
+        <button type="button" class="add-opt" data-role="drums">
+          <span class="add-ico add-ico-drums" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5m-8 0a8 3 0 1 0 16 0a8 3 0 1 0 -16 0"/><path d="M4 5v6c0 1.66 3.58 3 8 3s8 -1.34 8 -3v-6"/><path d="M8 13.5v3.5"/><path d="M16 13.5v3.5"/><path d="M12 14v4"/></svg></span>
+          <span class="add-txt"><b>Drums</b><small>bottom row</small></span>
+        </button>
+        <button type="button" class="add-opt" data-role="mix">
+          <span class="add-ico add-ico-mix" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z"/><path d="M12 4v16"/><path d="M4 12h8"/><path d="M12 12h8"/></svg></span>
+          <span class="add-txt"><b>Half and half</b><small>every other key</small></span>
+        </button>
+      </div>
+      <p class="add-note" id="addSheetNote" hidden>You already have 2 extra sounds — remove one in the key map, or start fresh.</p>
+      <button type="button" class="add-opt add-opt-replace" data-role="replace">
+        <span class="add-txt"><b>Start fresh</b><small>only this sound</small></span>
+      </button>
+    </div>
+  </div>
 
   <!-- ============ MY BEATS ============
        Local library. Every finished recording lands here automatically. -->
@@ -481,7 +654,7 @@
   <div class="voice-mount" aria-hidden="true"><div id="player3"></div></div>
   <div class="voice-mount" aria-hidden="true"><div id="player4"></div></div>
 
-  <script src="/app.js"></script>
-  <script src="/landing.js"></script>
+  <script src="/app.js" defer></script>
+  <script src="/landing.js" defer></script>
 </body>
 </html>

@@ -5,6 +5,10 @@
   "name": "ytkeys",
   "main": "worker/index.js",
   "compatibility_date": "2026-01-01",
+  "build": {
+    "command": "node scripts/build.mjs",
+    "watch_dir": "worker"
+  },
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
