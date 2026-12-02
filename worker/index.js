@@ -13,18 +13,27 @@
      GET    /api/search?q=                song search (needs YOUTUBE_API_KEY)
      GET    /api/resolve?u=               where an on.soundcloud.com short link points
      POST   /api/share                    save a layout (+ beat) and get a short link
-     GET    /api/share/:id                read a shared layout (the landing demo uses this)
+     GET    /api/share/:id                read a shared layout + its flip count (the landing demo uses this)
+     POST   /api/clip                     upload a shared sound (WAV); its audio is kept in R2
+     GET    /api/clip/:id                 a shared sound (R2, or D1 for clips from before the move)
      GET    /b/:id                        the app, opened on a shared layout (with link preview)
      GET    /api/beats                    your saved beats
      PUT    /api/beats                    save / update beats (batch)
      PATCH  /api/beats/:id                rename
      DELETE /api/beats/:id
 
+     GET    /api/daily                    today's Daily Samppl: the sound + the flips people made from it
+     POST   /api/daily/flips              post a flip of today's sound (signed in, with a username)
+     POST   /api/daily/flips/:id/fire     fire a flip (once per person or IP)
+     POST   /api/daily/flips/:id/report   report a flip (3 reports hide it)
+     DELETE /api/daily/flips/:id          delete your own flip
+
    Sessions: random token in an HttpOnly cookie; only its SHA-256 is stored.
    State-changing requests must come from this site (Origin check +
    SameSite=Lax cookies). */
 
 import { ASSETS_MAP } from './assets.js';
+import { dayKey, dailyNumber, trackFor } from './daily.js';
 
 const SESSION_COOKIE = 'ytk_session';
 const OAUTH_COOKIE = 'ytk_oauth';
@@ -37,7 +46,7 @@ const BEAT_ID_RE = /^[A-Za-z0-9_-]{6,24}$/;
 const VIDEO_RE = /^[A-Za-z0-9_-]{11}$/;
 // A saved song is a YouTube id or "sc:artist/track" (private links keep "/s-…").
 const SONG_RE = /^(?:[A-Za-z0-9_-]{11}|sc:[a-z0-9_-]+\/[a-z0-9_-]+(?:\/s-[A-Za-z0-9]+)?|au:[0-9a-f]{12})$/;
-const CLIP_MAX = 1900000;   // D1 rows top out at 2 MB
+const CLIP_MAX = 1900000;   // what the app sends today (it used to live in a D1 row, max 2 MB)
 const ART_RE = /^https:\/\/[a-z0-9.-]*sndcdn\.com\/[^\s"'<>]{1,300}$/;
 const TAKE_RE = /^[0-9a-z.,]{1,8000}$/;
 const CLIP_ID_RE = /^au:[0-9a-f]{12}$/;
@@ -45,6 +54,12 @@ const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
 const LENGTHS = [0, 0.25, 0.5, 1, 2];
 const MAX_BEATS_PER_USER = 1000;
 const MAX_BATCH = 200;
+const DAILY_FLIP_RE = /^\/api\/daily\/flips\/([A-Za-z0-9]{8})(\/fire|\/report)?$/;
+const DAILY_PER_USER = 3;        // flips per person per day
+const DAILY_FIRES_PER_DAY = 200; // fires per voter per day
+const DAILY_HIDE_REPORTS = 3;    // reports that hide a flip
+const DAILY_MAX_MS = 30000;      // longest a daily flip may play
+const DAILY_MAX_TOKENS = 400;
 
 export default {
   async fetch(request, env, ctx) {
@@ -60,7 +75,7 @@ export default {
     if (url.pathname === '/share-target') return Response.redirect(new URL('/?shared=none', url).href, 303);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     try {
-      return await route(request, env, url);
+      return await route(request, env, url, ctx);
     } catch (err) {
       console.error('api error', url.pathname, err && err.stack ? err.stack : err);
       return json({ error: 'server_error' }, 500);
@@ -184,7 +199,7 @@ async function routeByHost(request, env, url) {
   return null;
 }
 
-async function route(request, env, url) {
+async function route(request, env, url, ctx) {
   const path = url.pathname;
   const method = request.method;
 
@@ -208,7 +223,7 @@ async function route(request, env, url) {
   if (path === '/api/share' && method === 'POST') return createShare(request, env, url);
   if (path === '/api/clip' && method === 'POST') return createClip(request, env);
   const clipRead = path.match(/^\/api\/clip\/([0-9a-f]{12})$/);
-  if (clipRead && (method === 'GET' || method === 'HEAD')) return readClip(env, clipRead[1]);
+  if (clipRead && (method === 'GET' || method === 'HEAD')) return readClip(env, clipRead[1], method, ctx);
   const shareRead = path.match(/^\/api\/share\/([A-Za-z0-9]{6,16})$/);
   if (shareRead && method === 'GET') return readShare(env, shareRead[1]);
   if (path === '/api/beats' && method === 'GET') return listBeats(request, env);
@@ -217,6 +232,16 @@ async function route(request, env, url) {
   const m = path.match(/^\/api\/beats\/([A-Za-z0-9_-]{6,24})$/);
   if (m && method === 'PATCH') return renameBeat(request, env, m[1]);
   if (m && method === 'DELETE') return deleteBeat(request, env, m[1]);
+
+  if (path === '/api/daily' && method === 'GET') return getDaily(request, env);
+  if (path === '/api/daily/flips' && method === 'POST') return createDailyFlip(request, env);
+  const flip = path.match(DAILY_FLIP_RE);
+  if (flip) {
+    const [, flipId, action] = flip;
+    if (action === '/fire' && method === 'POST') return fireDailyFlip(request, env, flipId);
+    if (action === '/report' && method === 'POST') return reportDailyFlip(request, env, flipId);
+    if (!action && method === 'DELETE') return deleteDailyFlip(request, env, flipId);
+  }
 
   return json({ error: 'not_found' }, 404);
 }
@@ -603,6 +628,16 @@ function cleanExtras(raw) {
   return { xs, ps: raw.ps.slice() };
 }
 
+// Drum machine for a shared beat: kit, tempo and pattern phase. Anything off drops it.
+const DRUM_KITS = ['boombap', 'lofi', 'trap', 'house'];
+const LAYER_RE = /^[1-9a-z]+$/;   // one base36 digit per beat event (which layer it plays on)
+function cleanDrums(raw) {
+  if (!raw || typeof raw !== 'object' || !DRUM_KITS.includes(raw.p)) return null;
+  if (!Number.isFinite(raw.bpm) || raw.bpm < 40 || raw.bpm > 240) return null;
+  if (!Number.isInteger(raw.ph) || raw.ph < 0 || raw.ph > 15) return null;
+  return { p: raw.p, bpm: Math.round(raw.bpm * 10) / 10, ph: raw.ph };
+}
+
 function cleanShare(raw) {
   if (!raw || typeof raw !== 'object' || raw.v !== 2) return null;
   const id = String(raw.id || '');
@@ -621,6 +656,13 @@ function cleanShare(raw) {
     out.k = k;
   }
   if (raw.a && ART_RE.test(String(raw.a))) out.a = String(raw.a);
+  // Drums and layers only go with a beat; le needs one digit per beat event.
+  if (out.k) {
+    const dr = cleanDrums(raw.dr);
+    if (dr) out.dr = dr;
+    const le = typeof raw.le === 'string' ? raw.le : '';
+    if (LAYER_RE.test(le) && le.length <= 4000 && le.length === out.k.split(',').length) out.le = le;
+  }
   if (raw.x === 1 && id.startsWith('au:')) out.x = 1;
   if (raw.xs !== undefined || raw.ps !== undefined) {
     const ext = cleanExtras(raw);
@@ -653,12 +695,26 @@ async function createShare(request, env, url) {
   return json({ id, url: url.origin + '/b/' + id });
 }
 
+// A "flip" is a saved share of the same sound. Any error counts as 0 so the
+// share itself still loads.
+async function flipCount(env, songId) {
+  try {
+    const row = await env.DB.prepare(`SELECT COUNT(*) AS n FROM shares WHERE json_extract(payload, '$.id') = ?1`)
+      .bind(songId).first();
+    return row ? Number(row.n) || 0 : 0;
+  } catch {
+    return 0;
+  }
+}
+
 async function readShare(env, id) {
   const row = await env.DB.prepare(
     'SELECT s.payload, u.username FROM shares s LEFT JOIN users u ON u.id = s.user_id WHERE s.id = ?1'
   ).bind(id).first();
   if (!row) return json({ error: 'not_found' }, 404);
-  return json({ data: JSON.parse(row.payload), by: row.username || null });
+  const data = JSON.parse(row.payload);
+  const flips = await flipCount(env, data.id);
+  return json({ data, by: row.username || null, flips });
 }
 
 function escapeHtml(text) {
@@ -700,6 +756,7 @@ async function sharePage(request, env, url, id, ctx) {
   if (ctx && ctx.waitUntil) ctx.waitUntil(env.DB.prepare('UPDATE shares SET views = views + 1 WHERE id = ?1').bind(id).run());
 
   const data = JSON.parse(row.payload);
+  const flips = await flipCount(env, data.id);
   const who = row.username ? '@' + row.username : 'Someone';
   const song = shareSongName(data.t);
   const title = data.k ? `${who} shared a samppl, give it a go <3`
@@ -707,22 +764,24 @@ async function sharePage(request, env, url, id, ctx) {
   const isSound = data.id.startsWith('au:');
   const desc = data.k ? (isSound ? 'Made out of a sound they caught. Tap to hear it, then make your own.' : `Made out of “${song}”. Tap to hear it, then make your own.`)
     : (isSound ? 'A sound turned into keys. Hold one to play it.' : 'Every key on your keyboard is a moment in the song. Hold one to play it.');
+  // The card text gets the flip count once a sound has been shared a few times.
+  const cardDesc = flips >= 2 ? `${desc} ${flips} flips of this ${isSound ? 'sound' : 'track'} so far.` : desc;
   const image = data.id.startsWith('au:') ? url.origin + '/og.png'
     : data.id.startsWith('sc:') ? (data.a || '') : 'https://i.ytimg.com/vi/' + data.id + '/hqdefault.jpg';
   const pageUrl = url.origin + '/b/' + id;
-  const boot = JSON.stringify({ data, by: row.username || null })
+  const boot = JSON.stringify({ data, by: row.username || null, flips })
     .replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
   const meta = [
     '<meta name="robots" content="noindex, follow">',
     `<meta property="og:title" content="${escapeHtml(title)}">`,
-    `<meta property="og:description" content="${escapeHtml(desc)}">`,
+    `<meta property="og:description" content="${escapeHtml(cardDesc)}">`,
     `<meta property="og:url" content="${escapeHtml(pageUrl)}">`,
     `<meta property="og:type" content="website">`,
     `<meta property="og:site_name" content="samppl">`,
     image ? `<meta property="og:image" content="${escapeHtml(image)}">` : '',
     `<meta name="twitter:card" content="${image ? 'summary_large_image' : 'summary'}">`,
     `<meta name="twitter:title" content="${escapeHtml(title)}">`,
-    `<meta name="twitter:description" content="${escapeHtml(desc)}">`,
+    `<meta name="twitter:description" content="${escapeHtml(cardDesc)}">`,
     image ? `<meta name="twitter:image" content="${escapeHtml(image)}">` : '',
     `<script>window.YTKEYS_SHARE = ${boot};</script>`
   ].join('');
@@ -741,6 +800,153 @@ async function sharePage(request, env, url, id, ctx) {
   const headers = new Headers(out.headers);
   headers.set('Cache-Control', 'no-store');
   return new Response(out.body, { status: 200, headers });
+}
+
+/* ------------------------------------------------------------------ daily samppl */
+
+// One sound a day (UTC). People post flips of it; others fire them. Signed-out
+// people vote by IP hash, signed-in people by account.
+async function dailyVoter(request, user) {
+  if (user) return 'u:' + user.id;
+  const ip = request.headers.get('CF-Connecting-IP') || '';
+  return 'ip:' + (ip ? (await sha256('daily-ip|' + ip)).slice(0, 16) : 'none');
+}
+
+function randomFlipId() {
+  const FLIP_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, b => FLIP_CHARS[b % FLIP_CHARS.length]).join('');
+}
+
+// Each key token is "i.t.d" (base36): when it starts and how long it rings,
+// in centiseconds. Returns the ms the last key stops, and the token count.
+function dailyPlayMs(k) {
+  const tokens = k.split(',');
+  let end = 0;
+  for (const tok of tokens) {
+    const parts = tok.split('.');
+    const t = parseInt(parts[1] || '0', 36) || 0;
+    const d = parseInt(parts[2] || '0', 36) || 0;
+    end = Math.max(end, (t + d) * 10);
+  }
+  return { ms: end, count: tokens.length };
+}
+
+async function getDaily(request, env) {
+  const now = Date.now();
+  const day = dayKey(now);
+  const track = trackFor(day);
+  const user = await currentUser(request, env);
+  const voter = await dailyVoter(request, user);
+  const { results } = await env.DB.prepare(
+    `SELECT f.id, f.payload, f.fires, f.created_at, f.user_id, u.username
+     FROM daily_flips f JOIN users u ON u.id = f.user_id
+     WHERE f.day = ?1 AND f.hidden = 0
+     ORDER BY f.fires DESC, f.created_at DESC LIMIT 60`
+  ).bind(day).all();
+  const { results: fires } = await env.DB.prepare(
+    'SELECT flip_id FROM daily_fires WHERE voter = ?1 AND day = ?2'
+  ).bind(voter, day).all();
+  const fired = new Set(fires.map(r => r.flip_id));
+  const flips = results.map(r => ({
+    id: r.id,
+    by: r.username || null,
+    at: r.created_at,
+    fires: r.fires,
+    data: JSON.parse(r.payload),
+    mine: !!user && user.id === r.user_id,
+    fired: fired.has(r.id)
+  }));
+  return json({ day, num: dailyNumber(day), track: { id: track.id, title: track.title, bpm: track.bpm, n: track.n, p: track.p }, flips });
+}
+
+async function createDailyFlip(request, env) {
+  const user = await currentUser(request, env);
+  if (!user || !user.username) return json({ error: 'signin' }, 401);
+  const body = await readJson(request);
+  const d = body && body.data;
+  if (!d || typeof d !== 'object') return json({ error: 'invalid' }, 400);
+  const track = trackFor(dayKey(Date.now()));
+  const data = cleanShare({ v: 2, id: track.id, t: track.title, n: d.n, l: d.l, p: d.p, k: d.k, le: d.le, dr: d.dr });
+  if (!data || !data.k) return json({ error: 'invalid' }, 400);
+  const play = dailyPlayMs(data.k);
+  if (play.ms > DAILY_MAX_MS || play.count > DAILY_MAX_TOKENS) return json({ error: 'too_long' }, 400);
+
+  // Only what the page needs to replay the flip is stored.
+  const payload = { k: data.k };
+  if (data.le) payload.le = data.le;
+  if (data.dr) payload.dr = data.dr;
+  Object.assign(payload, { p: data.p, n: data.n, l: data.l });
+  const payloadJson = JSON.stringify(payload);
+  const day = dayKey(Date.now());
+
+  // The same flip posted again today is the same flip, and doesn't use up a slot.
+  const dupe = await env.DB.prepare(
+    'SELECT id FROM daily_flips WHERE user_id = ?1 AND day = ?2 AND payload = ?3'
+  ).bind(user.id, day, payloadJson).first();
+  if (dupe) return json({ id: dupe.id });
+
+  const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM daily_flips WHERE user_id = ?1 AND day = ?2')
+    .bind(user.id, day).first();
+  if (count.n >= DAILY_PER_USER) return json({ error: 'limit' }, 429);
+
+  const id = randomFlipId();
+  await env.DB.prepare(
+    'INSERT INTO daily_flips (id, day, song_id, user_id, payload, fires, reports, hidden, created_at) VALUES (?1, ?2, ?3, ?4, ?5, 0, 0, 0, ?6)'
+  ).bind(id, day, track.id, user.id, payloadJson, Date.now()).run();
+  return json({ id });
+}
+
+async function findDailyFlip(env, id, hiddenToo) {
+  const sql = hiddenToo
+    ? 'SELECT id FROM daily_flips WHERE id = ?1'
+    : 'SELECT id FROM daily_flips WHERE id = ?1 AND hidden = 0';
+  return env.DB.prepare(sql).bind(id).first();
+}
+
+async function fireDailyFlip(request, env, id) {
+  if (!(await findDailyFlip(env, id, false))) return json({ error: 'not_found' }, 404);
+  const user = await currentUser(request, env);
+  const voter = await dailyVoter(request, user);
+  const day = dayKey(Date.now());
+  const used = await env.DB.prepare('SELECT COUNT(*) AS n FROM daily_fires WHERE voter = ?1 AND day = ?2')
+    .bind(voter, day).first();
+  if (used.n >= DAILY_FIRES_PER_DAY) return json({ error: 'limit' }, 429);
+  // Only a new fire (not a repeat from the same voter) bumps the count.
+  const ins = await env.DB.prepare(
+    'INSERT OR IGNORE INTO daily_fires (flip_id, voter, day, created_at) VALUES (?1, ?2, ?3, ?4)'
+  ).bind(id, voter, day, Date.now()).run();
+  if (ins.meta && ins.meta.changes === 1) {
+    await env.DB.prepare('UPDATE daily_flips SET fires = fires + 1 WHERE id = ?1').bind(id).run();
+  }
+  const row = await env.DB.prepare('SELECT fires FROM daily_flips WHERE id = ?1').bind(id).first();
+  return json({ fires: row ? row.fires : 0, fired: true });
+}
+
+async function reportDailyFlip(request, env, id) {
+  if (!(await findDailyFlip(env, id, true))) return json({ error: 'not_found' }, 404);
+  const user = await currentUser(request, env);
+  const reporter = await dailyVoter(request, user);
+  const ins = await env.DB.prepare(
+    'INSERT OR IGNORE INTO daily_reports (flip_id, reporter, created_at) VALUES (?1, ?2, ?3)'
+  ).bind(id, reporter, Date.now()).run();
+  if (ins.meta && ins.meta.changes === 1) {
+    await env.DB.prepare(
+      'UPDATE daily_flips SET reports = reports + 1, hidden = CASE WHEN reports + 1 >= ?2 THEN 1 ELSE hidden END WHERE id = ?1'
+    ).bind(id, DAILY_HIDE_REPORTS).run();
+  }
+  return json({ ok: true });
+}
+
+async function deleteDailyFlip(request, env, id) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: 'forbidden' }, 403);
+  const row = await env.DB.prepare('SELECT user_id FROM daily_flips WHERE id = ?1').bind(id).first();
+  if (!row) return json({ error: 'not_found' }, 404);
+  if (row.user_id !== user.id) return json({ error: 'forbidden' }, 403);
+  await env.DB.prepare('DELETE FROM daily_flips WHERE id = ?1 AND user_id = ?2').bind(id, user.id).run();
+  return json({ ok: true });
 }
 
 /* ------------------------------------------------------------------ shared sounds */
@@ -768,22 +974,56 @@ async function createClip(request, env) {
     if (recent.n >= 30) return json({ error: 'rate_limited' }, 429);
   }
   const user = await currentUser(request, env);
+  // The audio goes to R2; D1 keeps the clip's details (dedupe, rate limit,
+  // owner) with an empty data column. Without the bucket binding (an old
+  // config) it falls back to storing the audio in D1 as before.
+  let stored = bytes;
+  if (env.CLIPS) {
+    await env.CLIPS.put(clipKey(id), bytes, { httpMetadata: { contentType: 'audio/wav' } });
+    stored = new Uint8Array(0);
+  }
   await env.DB.prepare('INSERT OR IGNORE INTO clips (id, data, mime, bytes, user_id, ip_hash, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)')
-    .bind(id, bytes, 'audio/wav', bytes.length, user ? user.id : null, ipHash || null, Date.now()).run();
+    .bind(id, stored, 'audio/wav', bytes.length, user ? user.id : null, ipHash || null, Date.now()).run();
   return json({ id });
 }
 
-async function readClip(env, id) {
-  const row = await env.DB.prepare('SELECT data, mime FROM clips WHERE id = ?1').bind(id).first();
-  if (!row) return json({ error: 'not_found' }, 404);
-  const body = row.data instanceof ArrayBuffer ? row.data : new Uint8Array(row.data);
-  return new Response(body, {
+function clipKey(id) { return 'clips/' + id + '.wav'; }
+
+function clipResponse(body, mime, method) {
+  return new Response(method === 'HEAD' ? null : body, {
     headers: {
-      'Content-Type': row.mime || 'audio/wav',
+      'Content-Type': mime || 'audio/wav',
       'Cache-Control': 'public, max-age=31536000, immutable',
       'X-Content-Type-Options': 'nosniff'
     }
   });
+}
+
+// R2 first. A clip from before the move still has its audio in D1: serve it
+// from there, copy it into R2 and, once the copy is confirmed, empty its D1
+// bytes so old shares move over as they get opened (and never break).
+async function readClip(env, id, method, ctx) {
+  if (env.CLIPS) {
+    const obj = method === 'HEAD' ? await env.CLIPS.head(clipKey(id)) : await env.CLIPS.get(clipKey(id));
+    if (obj) return clipResponse(obj.body, (obj.httpMetadata && obj.httpMetadata.contentType) || 'audio/wav', method);
+  }
+  const row = await env.DB.prepare('SELECT data, mime FROM clips WHERE id = ?1').bind(id).first();
+  if (!row || !row.data) return json({ error: 'not_found' }, 404);
+  const body = row.data instanceof ArrayBuffer ? new Uint8Array(row.data) : new Uint8Array(row.data);
+  if (!body.length) return json({ error: 'not_found' }, 404);
+  if (env.CLIPS && ctx && ctx.waitUntil) ctx.waitUntil(moveClipToR2(env, id, body, row.mime));
+  return clipResponse(body, row.mime, method);
+}
+
+async function moveClipToR2(env, id, body, mime) {
+  try {
+    await env.CLIPS.put(clipKey(id), body, { httpMetadata: { contentType: mime || 'audio/wav' } });
+    const check = await env.CLIPS.head(clipKey(id));
+    if (!check || check.size !== body.length) return;
+    await env.DB.prepare('UPDATE clips SET data = ?1 WHERE id = ?2').bind(new Uint8Array(0), id).run();
+  } catch (err) {
+    console.error('clip move failed', id, err && err.message ? err.message : err);
+  }
 }
 
 /* ------------------------------------------------------------------ SoundCloud short links */

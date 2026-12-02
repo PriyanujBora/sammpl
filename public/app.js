@@ -174,6 +174,8 @@
   let bootFromShare = false;
   let shareBy = null;        // username of whoever shared the link, if signed in
   let autoPlayTake = false;
+  let remixPending = false;  // a shared samppl: once it has played, invite them to play over it
+  let shareFlips = 0;        // how many samppls have been shared from this sound (from the Worker)
   let rr = 0;
   let pollTimer = null;
   let loadToken = 0;
@@ -401,6 +403,7 @@
       });
     }
     activeKind = kind;
+    if (kind !== 'au') setStarterMode(false);
     if (kind !== 'yt') setVideoHint('');
     document.body.setAttribute('data-source', kind);
     slots.forEach(function (s, i) {
@@ -1781,7 +1784,7 @@
   const snapPending = {};       // pad index -> { timer, downAt, released, upAt }
 
   function snapTarget() {
-    if (!metro.snap || !metro.on || !metro.ctx || !metro.lastClick || replay.on) return null;
+    if (!metro.snap || !clockOn() || !metro.ctx || !metro.lastClick || replay.on) return null;
     let sub = (60 / metro.bpm) * (4 / metro.snap);
     let tNow = metro.ctx.currentTime;
     let k = Math.round((tNow - metro.lastClick) / sub);
@@ -1790,6 +1793,7 @@
   }
 
   function livePress(padIndex) {
+    onFirstPlay();
     let held = state.length === 0;
     let snap = snapTarget();
     if (!snap) return press(padIndex, { source: 'live', held: held });
@@ -2298,6 +2302,21 @@
   function isLocalAu(id) { return /^au:L/.test(String(id || '')); }
   // Placeholder id while a file shared from the phone's share sheet is read in.
   const AU_SHARED_ID = 'au:LsharedFile1';
+  // The built-in starter kit: rendered on the device (mods/starter.js), never
+  // uploaded. It looks like a shared-sound id so share links and saved beats
+  // carry it as a plain reference; loadAudioById() renders it instead of fetching.
+  const STARTER_ID = 'au:5a3e7e000001';
+
+  /* Lazy modules: loaded with import() the first time a feature needs them.
+     The build swaps these '/mods/<name>.js' strings for hashed /v/ files. */
+  const MODS = { groove: '/mods/groove.js', starter: '/mods/starter.js', layers: '/mods/layers.js', midi: '/mods/midi.js', story: '/mods/story.js', daily: '/mods/daily.js' };
+  const modCache = {};
+  function loadMod(name) {
+    if (!modCache[name]) {
+      modCache[name] = import(MODS[name]).catch(function (err) { delete modCache[name]; throw err; });
+    }
+    return modCache[name];
+  }
 
   // iPhone: play even with the silent switch on (iOS 17+), and switch to a
   // recording session only while the mic is open.
@@ -2329,6 +2348,7 @@
       master.connect(comp);
       comp.connect(au.ctx.destination);
       au.out = master;
+      au.comp = comp;          // Story Mode's video recording taps the mix here (keys + drums, no metronome)
     }
     if (au.ctx.state === 'suspended') { try { au.ctx.resume(); } catch (err) { /* ignore */ } }
     return au.ctx;
@@ -2475,10 +2495,13 @@
     if (metro.on) stopMetro();
     stopAll(true);
     replay.on = true;
-    replay.events = state.take.events.slice().sort(function (a, b) { return a.t - b.t; });
-    renderRec();
+    replay.events = heardEvents(state.take).slice().sort(function (a, b) { return a.t - b.t; });
     let lead = 0.06;
     let base = ctx.currentTime + lead;
+    replay.start = now() + lead * 1000;   // the Layers playhead follows this
+    replay.ctx0 = base;
+    renderRec();
+    drumsForReplay(state.take, base);
     replay.events.forEach(function (e) {
       audioPress(e.i, { source: 'replay', dur: e.d, atCtx: base + e.t / 1000 });
       flashDown(e.i, e.d, lead * 1000 + e.t);
@@ -2558,9 +2581,10 @@
       g.fillRect(i * bw + bw * 0.18, mid - bh / 2, Math.max(1, bw * 0.64), bh);
     }
     g.globalAlpha = 1;
-    // Each key's moment: a small tick in its pop colour along the bottom.
+    // Each key's moment: a small tick in its pop colour along the bottom
+    // (not on the starter kit, where the slim bar sits over that edge).
     let tickH = Math.max(6 * dpr, h * 0.09);
-    activeList().forEach(function (i) {
+    if (!starterMode) activeList().forEach(function (i) {
       let x = Math.round(state.times[i] / state.duration * w);
       g.fillStyle = padColor(i);
       g.fillRect(x, h - tickH, Math.max(2, 2 * dpr), tickH);
@@ -3245,7 +3269,7 @@
     }
     let tab = e.target.closest('.src-tab');
     if (!tab) return;
-    if (tab.id === 'srcTabAdd') { dom.fileInput.click(); return; }
+    if (tab.id === 'srcTabAdd') { askToAdd = true; dom.fileInput.click(); return; }
     switchSource(Number(tab.getAttribute('data-src')));
   }
 
@@ -3309,6 +3333,7 @@
   }
 
   // meta: { id, title, origin, blob, mime, layout (pendingLayout-like), kit }
+  let askToAdd = false;           // the next opened sound came from "+ Add a sound"
   async function auOpen(bytes, meta) {
     let tok = ++au.loadTok;
     setKeysCharging(true);
@@ -3335,7 +3360,11 @@
     if (tok !== au.loadTok) return false;
     au.lastLoad = { decodeMs: Math.round(tAna - tDec), analysisMs: Math.round(now() - tAna), seconds: Math.round(buffer.duration), kb: Math.round(size / 1024) };
     // Something is already on the keys: ask whether this joins them or starts fresh.
-    if (meta.ask && activeKind !== 'none' && state.duration > 0) {
+    // On the bare starter kit, Upload / Record replace it ("make it yours");
+    // only "+ Add a sound" layers on top of it.
+    let wantAdd = askToAdd;
+    askToAdd = false;
+    if (meta.ask && activeKind !== 'none' && state.duration > 0 && (wantAdd || !(starterMode && !extras.length))) {
       clearTimeout(au.loaderTimer);
       setKeysCharging(false);
       finishLoader(true);
@@ -3376,7 +3405,8 @@
       auAssign('mix', 0.06);
     }
     au.caps = au.kit ? auKitCaps() : null;
-    if (analysis.bpm >= 70 && analysis.bpm <= 180 && !metro.on) { metro.bpm = analysis.bpm; renderMetro(); }
+    if (analysis.bpm >= 70 && analysis.bpm <= 180 && !clockOn()) { metro.bpm = analysis.bpm; renderMetro(); renderDrums(); }
+    setStarterMode(meta.id === STARTER_ID);
     if (L && L.padSrc) restoreExtras(L.extras || [], L.padSrc);
     pendingLayout = null;
     document.body.classList.remove('is-loading');
@@ -3419,6 +3449,7 @@
   // Load an au: id (from boot, My samppls or a share link).
   async function loadAudioById(id, title) {
     if (id === AU_SHARED_ID) { loadSharedFile(); return; }
+    if (id === STARTER_ID) { loadStarter(); return; }
     let L = pendingLayout && pendingLayout.videoId === id ? pendingLayout : null;
     if (isLocalAu(id)) {
       let rec2 = await auFetchStored(id);
@@ -3600,6 +3631,7 @@
     if (!micSupported()) { toast("This browser can't record — open a file instead", 'warn'); return; }
     stopAll(true);
     if (metro.on) stopMetro();
+    if (groove.on) stopDrums();
     if (rec.status !== 'idle') finishRecording();
     let m = { state: 'starting', locked: !!lockNow, released: false, askedAt: now(), stream: null, rec: null,
       chunks: [], startedAt: 0, timer: null, raf: 0, analyser: null, srcNode: null, level: 0, cancelled: false };
@@ -3868,8 +3900,7 @@
 
   let auShareCache = null;
   async function auShareData() {
-    let base = serialize(true);
-    if (state.take && state.take.loop) base.k = encodeTake(expandTake(state.take));
+    let base = serialize(true);   // a loop already goes out repeated (shareTakeOf)
     // Already a shared sound (opened from a link, or shared before): reuse it.
     if (!isLocalAu(state.videoId)) {
       if (au.kit) base.x = 1;
@@ -3982,6 +4013,7 @@
     loop.overdub = !!overdub;
     loop.len = state.take.loopMs / 1000;
     loop.startCtx = ctx.currentTime + 0.06;
+    drumsForReplay(state.take, loop.startCtx);
     loop.scheduled = -1;
     loop.layer = (state.take.layers || 1) + 1;
     loop.added = 0;
@@ -4015,7 +4047,7 @@
   }
 
   function scheduleLoopCycle(cycle) {
-    state.take.events.forEach(function (e) {
+    heardEvents(state.take).forEach(function (e) {
       if (e.t < state.take.loopMs) scheduleLoopEvent(e, cycle);
     });
   }
@@ -4050,6 +4082,7 @@
     if (state.take.events.length >= CONFIG.REC_MAX_EVENTS) return;
     state.take.events.push(ev);
     loop.added += 1;
+    renderLayersSoon();
     let heardCycle = loopCycleAt(v.startAt);
     for (let c = heardCycle + 1; c <= loop.scheduled; c++) scheduleLoopEvent(ev, c);
   }
@@ -4085,17 +4118,21 @@
       saveSoon();
     }
     replay.on = false;
+    renderLayersSoon();
   }
 
   function undoLayer() {
     let t = state.take;
     if (!t || !t.layers || t.layers < 2) return;
     let top = t.layers;
-    t.events = t.events.filter(function (e) { return e.l !== top; });
+    pushHistory();
+    t.events = t.events.filter(function (e) { return layerOf(e) !== top; });
     t.layers = top - 1;
+    t.muted = takeMuted(t).filter(function (l) { return l !== top; });
     saveLayeredBeat();
     saveSoon();
     renderRec();
+    renderLayersSoon();
     toast('Removed layer ' + top);
   }
 
@@ -4104,20 +4141,783 @@
     if (loop.on && loop.overdub) { stopLoop(); renderRec(); return; }
     if (loop.on) stopLoop();
     startLoop(true);
+    setInfoView('layers');
     toast('Looping — play on top, tap Done when it sounds good');
+  }
+
+  /* ---------- layers: mute, delete any layer, edit hits (piano roll) ----------
+     Every hit knows its layer (e.l, 1 when missing). Muted layers stay in the
+     take but are skipped wherever it plays or leaves the page (loop, replay,
+     saved beats, share links). The piano roll itself is a lazy module
+     (mods/layers.js) that edits take.events in place. */
+  const LAYER_COLORS = ['var(--pop-pink)', 'var(--pop-cyan)', 'var(--pop-yellow)', 'var(--pop-green)', '#B79CFF', '#FF9F5A'];
+  function layerColor(l) { return LAYER_COLORS[(Math.max(1, l) - 1) % LAYER_COLORS.length]; }
+  function layerOf(e) { return e.l || 1; }
+  function takeMuted(take) { return (take && take.muted) || []; }
+  function heardEvents(take) {
+    if (!take) return [];
+    let m = takeMuted(take);
+    return m.length ? take.events.filter(function (e) { return m.indexOf(layerOf(e)) === -1; }) : take.events;
+  }
+  function heardTake(take) {
+    if (!take || !takeMuted(take).length) return take;
+    let events = heardEvents(take);
+    let ms = 0;
+    events.forEach(function (e) { ms = Math.max(ms, e.t + e.d); });
+    return { events: events, ms: take.loop ? take.ms : ms };
+  }
+  function layerCount(take) {
+    if (!take) return 0;
+    let n = take.layers || 1;
+    take.events.forEach(function (e) { if (layerOf(e) > n) n = layerOf(e); });
+    return n;
+  }
+  function takeBpm() { return (state.take && state.take.drums && state.take.drums.bpm) || metro.bpm || 100; }
+  // What the roll shows across: the loop, or the take rounded up to a whole beat (room to move hits later).
+  function takeSpan(take) {
+    if (!take) return 1;
+    if (take.loop && take.loopMs) return take.loopMs;
+    let beat = 60000 / takeBpm();
+    return Math.max(beat, Math.ceil(((take.ms || 0) + beat * 0.5) / beat) * beat);
+  }
+
+  // Undo for edits made here (roll moves, deletes, layer deletes).
+  let takeHistory = [];
+  function snapTake(t) {
+    let s = Object.assign({}, t);
+    s.events = t.events.map(function (e) { let c = { i: e.i, t: e.t, d: e.d }; if (e.l) c.l = e.l; return c; });
+    s.muted = takeMuted(t).slice();
+    return s;
+  }
+  function pushHistory() {
+    let t = state.take;
+    if (!t) return;
+    if (!t.beatId) { let id = currentBeatId(); if (id) t.beatId = id; }  // keep editing the beat it came from
+    takeHistory.push(snapTake(t));
+    if (takeHistory.length > 40) takeHistory.shift();
+  }
+  function undoTakeEdit() {
+    let s = takeHistory.pop();
+    if (!s) { toast('Nothing to undo'); return; }
+    if (loop.on && loop.overdub) { stopLoop(); }
+    state.take = s;
+    afterTakeEdit(true);
+    if (state.take) setInfoView('layers');
+    toast('Undone');
+  }
+
+  // Drop layers left with no hits and number the rest 1, 2, 3… again.
+  function compactLayers(t) {
+    if (loop.on && loop.overdub) return;          // the live layer keeps its number until Done
+    let present = [];
+    t.events.forEach(function (e) { let l = layerOf(e); if (present.indexOf(l) === -1) present.push(l); });
+    present.sort(function (a, b) { return a - b; });
+    let map = {};
+    present.forEach(function (l, k) { map[l] = k + 1; });
+    t.events.forEach(function (e) { let n = map[layerOf(e)]; if (n === 1) delete e.l; else e.l = n; });
+    t.muted = takeMuted(t).filter(function (l) { return map[l]; }).map(function (l) { return map[l]; });
+    t.layers = Math.max(1, present.length);
+  }
+
+  function afterTakeEdit(final) {
+    let t = state.take;
+    if (!t) return;
+    if (!final) return;                            // mid-drag: the roll has already moved the hit
+    compactLayers(t);
+    if (!t.events.length) {
+      clearTake();
+      toast('Samppl cleared', '', 5000, { label: 'Undo', fn: undoTakeEdit });
+      return;
+    }
+    if (!t.loop) {
+      let ms = 0;
+      t.events.forEach(function (e) { ms = Math.max(ms, e.t + e.d); });
+      t.ms = ms;
+    }
+    saveLayeredBeat();
+    saveSoon();
+    renderRec();
+    renderLayers();
+  }
+
+  function deleteLayer(n) {
+    let t = state.take;
+    if (!t) return;
+    if (loop.on && loop.overdub) { stopLoop(); renderRec(); }
+    pushHistory();
+    t.events = t.events.filter(function (e) { return layerOf(e) !== n; });
+    t.muted = takeMuted(t).filter(function (l) { return l !== n; });
+    afterTakeEdit(true);
+    if (state.take) toast('Deleted layer ' + n, '', 5000, { label: 'Undo', fn: undoTakeEdit });
+  }
+
+  function toggleMuteLayer(n) {
+    let t = state.take;
+    if (!t) return;
+    let m = takeMuted(t).slice();
+    let k = m.indexOf(n);
+    if (k === -1) m.push(n); else m.splice(k, 1);
+    t.muted = m;
+    if (!loop.on) saveLayeredBeat();
+    saveSoon();
+    renderLayers();
+  }
+
+  /* Card tabs: Key map | Layers (once there's a samppl). */
+  let infoView = 'keys';
+  let roll = null;
+  let rollLoading = null;
+  let layersRaf = 0;
+  let playheadRaf = 0;
+
+  function hasTakeHits() { return !!(state.take && state.take.events && state.take.events.length); }
+
+  function renderInfoTabs() {
+    if (!dom.infoTabs) return;
+    let has = hasTakeHits();
+    dom.infoTabs.hidden = !has;
+    dom.timeline.classList.toggle('has-tabs', has);
+    if (!has && infoView === 'layers') setInfoView('keys');
+    if (has) dom.layersCount.textContent = String(layerCount(state.take));
+  }
+
+  // Where the card's height matters (style.css "--ly-overlay"), Layers is drawn
+  // over the key map's own room, starting just under the tabs.
+  let lyWatch = null;
+  function placeLayers() {
+    let card = dom.timeline && dom.timeline.closest('.info');
+    if (!card) return;
+    let overlay = getComputedStyle(card).getPropertyValue('--ly-overlay').trim() === '1';
+    card.classList.toggle('ly-overlay', overlay);
+    if (overlay) {
+      let top = dom.timeline.querySelector('.tl-top');
+      let y = top.getBoundingClientRect().bottom - card.getBoundingClientRect().top + 8;
+      card.style.setProperty('--ly-top', Math.round(y) + 'px');
+    }
+    if (!lyWatch && window.ResizeObserver) {
+      let raf = 0;
+      lyWatch = new ResizeObserver(function () {
+        cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(function () { placeLayers(); if (roll && infoView === 'layers') roll.render(); });
+      });
+      lyWatch.observe(card);
+    }
+  }
+
+  function setInfoView(view) {
+    if (!dom.layersPanel) return;
+    if (view === 'layers' && !hasTakeHits()) view = 'keys';
+    let changed = infoView !== view;
+    infoView = view;
+    let on = view === 'layers';
+    dom.timeline.classList.toggle('show-layers', on);
+    let card = dom.timeline.closest('.info');
+    if (card) card.classList.toggle('show-layers', on);
+    placeLayers();
+    dom.layersPanel.hidden = !on;
+    dom.tabKeymap.setAttribute('aria-selected', String(!on));
+    dom.tabLayers.setAttribute('aria-selected', String(on));
+    dom.tabKeymap.tabIndex = on ? -1 : 0;
+    dom.tabLayers.tabIndex = on ? 0 : -1;
+    if (on) renderLayers();
+    else {
+      cancelAnimationFrame(playheadRaf);
+      playheadRaf = 0;
+      if (changed) drawTlWave();                   // its canvas was hidden: size it again
+    }
+  }
+
+  function renderLayersSoon() {
+    if (infoView !== 'layers' || layersRaf) return;
+    layersRaf = requestAnimationFrame(function () { layersRaf = 0; renderLayers(); });
+  }
+
+  async function renderLayers() {
+    renderInfoTabs();
+    if (infoView !== 'layers') return;
+    renderLayerList();
+    if (!roll) {
+      if (!rollLoading) {
+        rollLoading = loadMod('layers').then(function (m) {
+          roll = m.createRoll(dom.lyRoll, rollHost);
+          return roll;
+        }).catch(function () {
+          rollLoading = null;
+          toast("Couldn't open the layers editor — check your connection", 'error');
+          return null;
+        });
+      }
+      await rollLoading;
+      if (!roll || infoView !== 'layers') return;
+    }
+    roll.render();
+    syncPlayhead();
+  }
+
+  const ICO_VOL = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 8a5 5 0 0 1 0 8"/><path d="M6 15h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l3.5 -4.5a.8 .8 0 0 1 1.5 .5v14a.8 .8 0 0 1 -1.5 .5l-3.5 -4.5"/></svg>';
+  const ICO_MUTE = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l3.5 -4.5a.8 .8 0 0 1 1.5 .5v14a.8 .8 0 0 1 -1.5 .5l-3.5 -4.5"/><path d="M16 10l4 4m0 -4l-4 4"/></svg>';
+  const ICO_TRASH = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l16 0"/><path d="M10 11l0 6"/><path d="M14 11l0 6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"/><path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3"/></svg>';
+
+  function renderLayerList() {
+    let t = state.take;
+    let list = dom.lyList;
+    list.textContent = '';
+    if (!t) return;
+    let muted = takeMuted(t);
+    let live = loop.on && loop.overdub ? loop.layer : 0;
+    let n = Math.max(layerCount(t), live);
+    for (let l = 1; l <= n; l++) {
+      let hits = t.events.filter(function (e) { return layerOf(e) === l; });
+      if (!hits.length && l !== live) continue;
+      let keys = [];
+      hits.forEach(function (e) { let k = keyLabel(e.i); if (keys.indexOf(k) === -1) keys.push(k); });
+      let isMuted = muted.indexOf(l) !== -1;
+      let chip = document.createElement('div');
+      chip.className = 'ly-chip' + (isMuted ? ' is-muted' : '') + (l === live ? ' is-live' : '');
+      chip.setAttribute('data-l', String(l));
+      chip.style.setProperty('--c', layerColor(l));
+      let pick = document.createElement('button');
+      pick.type = 'button';
+      pick.className = 'ly-pick';
+      pick.setAttribute('data-act', 'pick');
+      pick.setAttribute('data-tip', l === live ? 'Recording this layer now' : 'Select its hits (keys ' + keys.slice(0, 8).join(' ') + ')');
+      pick.innerHTML = '<span class="ly-dot" aria-hidden="true"></span><span class="ly-name"></span><span class="ly-n"></span>';
+      pick.querySelector('.ly-name').textContent = 'Layer ' + l;
+      pick.querySelector('.ly-n').textContent = l === live ? 'rec' : String(hits.length);
+      chip.appendChild(pick);
+      if (l !== live) {
+        let mute = document.createElement('button');
+        mute.type = 'button';
+        mute.className = 'ly-ico';
+        mute.setAttribute('data-act', 'mute');
+        mute.setAttribute('aria-pressed', String(isMuted));
+        mute.setAttribute('aria-label', (isMuted ? 'Unmute' : 'Mute') + ' layer ' + l);
+        mute.setAttribute('data-tip', isMuted ? 'Unmute' : 'Mute');
+        mute.innerHTML = isMuted ? ICO_MUTE : ICO_VOL;
+        let del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'ly-ico ly-del';
+        del.setAttribute('data-act', 'del');
+        del.setAttribute('aria-label', 'Delete layer ' + l);
+        del.setAttribute('data-tip', 'Delete layer');
+        del.innerHTML = ICO_TRASH;
+        chip.appendChild(mute);
+        chip.appendChild(del);
+      }
+      list.appendChild(chip);
+    }
+    renderLayerFoot(roll ? roll.selectionCount() : 0);
+  }
+
+  function renderLayerFoot(n) {
+    if (!dom.lyHint) return;
+    let coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    dom.lyHint.textContent = n
+      ? n + (n === 1 ? ' hit selected' : ' hits selected') + (coarse ? '' : ' · arrows move · Esc clears')
+      : (coarse ? 'Tap a hit to hear it · drag to move · pull its edge to resize'
+                : 'Drag hits to move · pull an edge to resize · drag empty space to select');
+    dom.lyDelete.hidden = !n;
+  }
+
+  const rollHost = {
+    take: function () { return state.take; },
+    span: function () { return takeSpan(state.take); },
+    beatMs: function () { return 60000 / takeBpm(); },
+    stepMs: function () { return metro.snap ? (60000 / takeBpm()) * 4 / metro.snap : 0; },
+    layerOf: layerOf,
+    colorOf: layerColor,
+    isMuted: function (l) { return takeMuted(state.take).indexOf(l) !== -1; },
+    label: keyLabel,
+    loopTake: function () { return !!(state.take && state.take.loop); },
+    before: pushHistory,
+    changed: function (final, deleted) {
+      afterTakeEdit(final);
+      if (deleted && state.take) toast('Deleted ' + deleted + (deleted === 1 ? ' hit' : ' hits'), '', 5000, { label: 'Undo', fn: undoTakeEdit });
+    },
+    selection: renderLayerFoot,
+    preview: function (e) {
+      if (loop.on || replay.on || rec.status !== 'idle') return;
+      press(e.i, { source: 'preview', dur: Math.min(Math.max(e.d || 300, 120), 1500) });
+    },
+    undo: undoTakeEdit
+  };
+
+  // Where the samppl is right now, as a fraction of the roll (null when nothing plays).
+  function playheadFrac() {
+    let t = state.take;
+    if (!t) return null;
+    if (loop.on && au.ctx && loop.len) {
+      let p = ((au.ctx.currentTime - loop.startCtx) / loop.len) % 1;
+      return p < 0 ? p + 1 : p;
+    }
+    if (replay.on && replay.start) {
+      let f = (now() - replay.start) / takeSpan(t);
+      return f >= 0 && f <= 1 ? f : null;
+    }
+    return null;
+  }
+
+  function syncPlayhead() {
+    if (!roll) return;
+    let playing = infoView === 'layers' && (loop.on || replay.on);
+    if (!playing) { cancelAnimationFrame(playheadRaf); playheadRaf = 0; roll.setPlayhead(null); return; }
+    if (playheadRaf) return;
+    (function tick() {
+      if (!roll || infoView !== 'layers' || !(loop.on || replay.on)) { playheadRaf = 0; if (roll) roll.setPlayhead(null); return; }
+      roll.setPlayhead(playheadFrac());
+      playheadRaf = requestAnimationFrame(tick);
+    })();
+  }
+
+  /* Beginner first: the deck shows the keys, BPM, Drums and Record. Sound
+     length, 16/36 keys, Shuffle and Save keys sit behind "More" (remembered). */
+  const MORE_KEY = 'samppl_more_v1';
+  let showMore = false;
+  function applyMore() {
+    document.body.classList.toggle('is-simple', !showMore);
+    if (dom.moreBtn) {
+      dom.moreBtn.setAttribute('aria-expanded', String(showMore));
+      dom.moreLabel.textContent = showMore ? 'Less' : 'More';
+      dom.moreBtn.setAttribute('aria-label', showMore ? 'Fewer settings' : 'More settings');
+    }
+    fitRecRow();
+  }
+  function bindMore() {
+    try { showMore = localStorage.getItem(MORE_KEY) === '1'; } catch (err) { showMore = false; }
+    applyMore();
+    if (!dom.moreBtn) return;
+    dom.moreBtn.addEventListener('click', function () {
+      showMore = !showMore;
+      try { localStorage.setItem(MORE_KEY, showMore ? '1' : '0'); } catch (err) { /* blocked */ }
+      applyMore();
+    });
+  }
+
+  /* ---------- Share menu: link · video · MIDI ---------- */
+  function toggleShareMenu(open) {
+    if (!dom.shareMenu) return;
+    let on = open === undefined ? dom.shareMenu.hidden : open;
+    dom.shareMenu.hidden = !on;
+    dom.shareBtn.setAttribute('aria-expanded', String(on));
+    if (on) {
+      dom.shareVideoSub.textContent = activeKind === 'au'
+        ? '9:16 for TikTok, Reels and Stories'
+        : 'A 9:16 stage to screen-record (songs stay on YouTube)';
+      let first = dom.shareMenu.querySelector('.share-item');
+      if (first) first.focus({ preventScroll: true });
+    }
+  }
+
+  function fileTitle() { return state.videoId === STARTER_ID ? 'starter kit' : (songOnly(state.title) || state.title || 'beat'); }
+
+  async function exportMidi() {
+    let t = state.take;
+    if (!t || !t.events.length) return;
+    try {
+      let mod = await loadMod('midi');
+      let reps = t.loop && t.loopMs ? Math.max(1, Math.ceil(8000 / t.loopMs)) : 1;
+      let bytes = mod.takeToMidi(t, { bpm: takeBpm(), muted: takeMuted(t), repeats: reps });
+      mod.downloadBytes(bytes, mod.midiFileName(fileTitle()));
+      toast('MIDI saved — drop it into your music app', 'ok');
+    } catch (err) {
+      toast("Couldn't make the MIDI file", 'error');
+    }
+  }
+
+  function downloadBlob(blob, name) {
+    let url = URL.createObjectURL(blob);
+    let a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  }
+
+  /* ---------- Story Mode: a 9:16 stage of your keys; video for your own sounds ----------
+     The stage (mods/story.js) mirrors the board: a key glows while it sounds.
+     Recording captures the stage plus the mix (keys and drums, never the
+     metronome) — only for sounds that live in the page, never YouTube/SoundCloud. */
+  let story = { stage: null, mod: null, lvl: new Float32Array(36), ctl: null, timer: null, video: null, open: false };
+
+  function cssColor(c) {
+    let m = /^var\((--[a-z0-9-]+)\)$/i.exec(c || '');
+    return m ? (getComputedStyle(document.documentElement).getPropertyValue(m[1]).trim() || '#FF5FA8') : (c || '#FF5FA8');
+  }
+
+  const storyHost = {
+    // A vertical video reads best with a few big pads: with a samppl that uses
+    // 16 keys or fewer, show just those keys, 4 to a row; otherwise the board.
+    rows: function () {
+      let full = LAYOUTS[state.layout].map(function (row) { return row.split('').map(function (ch) { return CANON.indexOf(ch); }); });
+      if (!hasTakeHits()) return full;
+      let order = [].concat.apply([], full);
+      let used = [];
+      state.take.events.forEach(function (e) { if (used.indexOf(e.i) === -1) used.push(e.i); });
+      if (used.length > 16) return full;
+      used.sort(function (a, b) { return order.indexOf(a) - order.indexOf(b); });
+      let cols = used.length <= 4 ? used.length : used.length <= 9 ? 3 : 4;
+      let rows = [];
+      for (let k = 0; k < used.length; k += cols) rows.push(used.slice(k, k + cols));
+      return rows;
+    },
+    label: function (i) {
+      let p = padEls[i];
+      let nm = p && p.name ? p.name.textContent : '';
+      return nm || keyLabel(i);
+    },
+    color: function (i) {
+      let p = padEls[i];
+      return cssColor(p ? p.el.style.getPropertyValue('--c') : padColor(i));
+    },
+    level: function (i) {
+      let p = padEls[i];
+      let on = !!(p && (p.el.classList.contains('is-on') || p.el.classList.contains('is-down')));
+      let v = on ? 1 : story.lvl[i] * 0.86;
+      story.lvl[i] = v < 0.02 ? 0 : v;
+      return story.lvl[i];
+    },
+    title: function () { return state.videoId === STARTER_ID ? 'Starter kit · lo-fi keys' : (cleanTitle(state.title) || 'samppl'); },
+    handle: function () { return signedIn() ? '@' + auth.user.username : ''; },
+    progress: function () { return playheadFrac(); }
+  };
+
+  async function openStory() {
+    toggleShareMenu(false);
+    try { story.mod = story.mod || await loadMod('story'); } catch (err) { toast("Couldn't open Story Mode — check your connection", 'error'); return; }
+    if (!story.stage) {
+      story.stage = story.mod.createStage(dom.storyCanvas, storyHost);
+      bindStoryCanvas();
+    }
+    story.open = true;
+    dom.story.hidden = false;
+    document.body.classList.add('story-open');
+    let own = activeKind === 'au';
+    dom.storyRec.hidden = !own;
+    dom.storyDone.hidden = true;
+    dom.storyRecLabel.textContent = 'Record video';
+    dom.storyHelp.textContent = own
+      ? (hasTakeHits() ? 'Record video plays your samppl and saves it as a 9:16 video.' : 'Press Record video, then play your keys. Press it again to stop.')
+      : 'Songs play through YouTube, so they can\'t be recorded here. Play your keys and use your phone\'s screen recorder.';
+    story.stage.start();
+    dom.storyClose.focus({ preventScroll: true });
+  }
+
+  function closeStory() {
+    if (!story.open) return;
+    if (story.ctl) finishStoryRec(true);
+    story.open = false;
+    dom.story.hidden = true;
+    document.body.classList.remove('story-open');
+    if (story.stage) story.stage.stop();
+    if (dom.shareBtn) dom.shareBtn.focus({ preventScroll: true });
+  }
+
+  function bindStoryCanvas() {
+    let cv = dom.storyCanvas;
+    cv.addEventListener('pointerdown', function (e) {
+      let r = cv.getBoundingClientRect();
+      let i = story.stage.padAt(e.clientX - r.left, e.clientY - r.top);
+      if (i < 0 || !isActive(i)) return;
+      e.preventDefault();
+      try { cv.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      startPointerPad(e.pointerId, i);
+    });
+    function up(e) {
+      let i = downPointers[e.pointerId];
+      if (i === undefined) return;
+      delete downPointers[e.pointerId];
+      setDown(i, false);
+      liveRelease(i);
+    }
+    cv.addEventListener('pointerup', up);
+    cv.addEventListener('pointercancel', up);
+    cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  }
+
+  async function storyRecord() {
+    if (story.ctl) { finishStoryRec(); return; }
+    if (activeKind !== 'au') return;
+    let ctx = audioCtx();
+    if (!ctx || !au.comp || !window.MediaRecorder || !dom.storyCanvas.captureStream) { toast("This browser can't record video", 'error'); return; }
+    if (!au.recDest) { au.recDest = ctx.createMediaStreamDestination(); au.comp.connect(au.recDest); }
+    stopReplay(true);
+    try {
+      story.ctl = story.mod.startVideoRecording(dom.storyCanvas, au.recDest.stream, { fps: 30, maxMs: 62000 });
+    } catch (err) { story.ctl = null; toast("Couldn't start the video", 'error'); return; }
+    dom.storyDone.hidden = true;
+    dom.storyRec.classList.add('is-rec');
+    dom.storyRecLabel.textContent = 'Stop';
+    if (hasTakeHits()) {
+      let t = state.take;
+      let len = t.loop && t.loopMs ? Math.max(2, Math.ceil(10000 / t.loopMs)) * t.loopMs : (t.ms || 0) + 400;
+      len = Math.min(len, 60000);
+      dom.storyHelp.textContent = 'Recording your samppl…';
+      setTimeout(function () {
+        if (!story.ctl) return;
+        if (t.loop) startLoop(false); else audioPlayTake();
+        renderRec();
+      }, 450);
+      story.timer = setTimeout(function () { finishStoryRec(); }, 450 + len + 700);
+    } else {
+      dom.storyHelp.textContent = 'Recording — play your keys, then press Stop.';
+    }
+  }
+
+  async function finishStoryRec(quiet) {
+    clearTimeout(story.timer);
+    let ctl = story.ctl;
+    story.ctl = null;
+    if (!ctl) return;
+    stopReplay(true);
+    dom.storyRec.classList.remove('is-rec');
+    dom.storyRecLabel.textContent = 'Record again';
+    let res = null;
+    try { res = await ctl.stop(); } catch (err) { res = null; }
+    if (quiet) return;
+    if (!res || !res.blob || !res.blob.size) { dom.storyHelp.textContent = "That didn't record — try again."; return; }
+    story.video = { blob: res.blob, name: story.mod.videoFileName(fileTitle(), res.ext), mime: res.mime };
+    let file = null;
+    try { file = new File([res.blob], story.video.name, { type: res.mime }); } catch (err) { file = null; }
+    let canShare = !!(file && navigator.canShare && navigator.share && IS_TOUCH && navigator.canShare({ files: [file] }));
+    story.video.file = file;
+    dom.storyShare.hidden = !canShare;
+    dom.storyDone.hidden = false;
+    dom.storyHelp.textContent = 'Your video is ready (' + (res.ext === 'mp4' ? 'MP4' : 'WebM') + ').';
+  }
+
+  /* ---------- Daily Samppl: one sound a day, everyone's samppls on a board ----------
+     The board itself is a lazy module (mods/daily.js); this is what it can ask
+     the app to do. The Worker (GET /api/daily) says which sound is today's. */
+  const DAILY_SEEN_KEY = 'samppl_daily_seen';
+  let daily = { sheet: null, last: null };
+
+  function dailyTrackLayout(d, extra) {
+    let raw = Object.assign({ v: 2, id: d.track.id, t: d.track.title, n: d.track.n === 16 ? 16 : 36, l: 0 }, extra || {});
+    if (!Array.isArray(raw.p) || raw.p.length !== 36) raw.p = new Array(36).fill(0);
+    return normalizeLayout(raw);
+  }
+
+  // Load a layout (today's sound, or a samppl from the board) like a saved beat.
+  function openDailyLayout(L, play) {
+    if (!started) { toast('Warming up — one second', 'warn'); return; }
+    if (kindOf(L.videoId) === 'yt') ensureHiddenYtVoices();
+    stopReplay(true);
+    stopAll(true);
+    if (rec.status !== 'idle') { rec.status = 'idle'; clearTimeout(rec.timer); clearInterval(rec.clock); }
+    state.layout = L.layout;
+    state.length = L.length;
+    renderSegs();
+    let same = L.videoId === state.videoId && state.duration;
+    if (same) {
+      if (L.hasTimes) state.times = L.times.map(function (t) { return round(clamp(t, 0, Math.max(0, state.duration - 0.2)), 2); });
+      state.take = L.take || null;
+      takeHistory = [];
+      renderBoard();
+      renderTimeline();
+      renderRec();
+      syncEditor();
+      saveSoon();
+      if (L.take && play) setTimeout(playTake, 300);
+    } else {
+      if (L.hasTimes) {
+        // Restore the poster's key times; the samppl plays once the sound is ready.
+        pendingLayout = L;
+        autoPlayTake = !!(L.take && play);
+      } else {
+        // The sound's own key layout (e.g. the starter kit's).
+        pendingLayout = null;
+        autoPlayTake = false;
+      }
+      if (!L.hasTimes && L.take) {
+        // No key times to restore: load the sound, then put the samppl on once it's ready.
+        let take = L.take;
+        let want = L.videoId;
+        let wait = setInterval(function () {
+          if (state.videoId !== want) { clearInterval(wait); return; }
+          if (!state.duration) return;
+          clearInterval(wait);
+          state.take = take;
+          takeHistory = [];
+          renderRec();
+          saveSoon();
+          if (play) setTimeout(playTake, 300);
+        }, 150);
+        setTimeout(function () { clearInterval(wait); }, 20000);
+      }
+      renderBoard();
+      loadSong(L.videoId, L.title);
+    }
+  }
+
+  const dailyHost = {
+    fetchDaily: async function () {
+      let r = await api('GET', '/api/daily');
+      if (!r.ok || !r.data || !r.data.track) throw new Error('daily');
+      daily.last = r.data;
+      markDailySeen(r.data);
+      return r.data;
+    },
+    fire: async function (id) {
+      let r = await api('POST', '/api/daily/flips/' + id + '/fire');
+      if (!r.ok) throw new Error('fire');
+      return r.data;
+    },
+    report: async function (id) {
+      let r = await api('POST', '/api/daily/flips/' + id + '/report');
+      if (!r.ok) throw new Error('report');
+      return r.data;
+    },
+    remove: async function (id) {
+      let r = await api('DELETE', '/api/daily/flips/' + id);
+      if (!r.ok) throw new Error('remove');
+      return r.data;
+    },
+    postState: function () {
+      let d = daily.last;
+      if (!hasTakeHits()) return { ok: false, reason: 'no-take' };
+      if (d && state.videoId !== d.track.id) return { ok: false, reason: 'other-track' };
+      if (!signedIn()) return { ok: false, reason: 'signin' };
+      return { ok: true, reason: '' };
+    },
+    post: async function () {
+      if (!hasTakeHits()) return { error: 'invalid' };
+      let s = serialize(true);
+      let body = { data: { k: s.k, p: s.p, n: s.n, l: s.l } };
+      if (s.le) body.data.le = s.le;
+      if (s.dr) body.data.dr = s.dr;
+      let r = await api('POST', '/api/daily/flips', body);
+      if (r.ok && r.data && r.data.id) return { id: r.data.id };
+      if (r.status === 0) return { error: 'network' };
+      if (r.status === 401) return { error: 'signin' };
+      if (r.status === 429) return { error: 'limit' };
+      return { error: (r.data && r.data.error) || 'invalid' };
+    },
+    playTrack: function (d) {
+      let L = dailyTrackLayout(d, Array.isArray(d.track.p) && d.track.p.length === 36 ? { p: d.track.p } : null);
+      if (!L) return;
+      L.hasTimes = Array.isArray(d.track.p) && d.track.p.length === 36;
+      L.take = null;
+      if (d.track.bpm) setMetroBpm(d.track.bpm);
+      if (L.videoId === state.videoId && state.duration && !L.hasTimes) { toast('Today\'s sound is on your keys — record a samppl, then post it', 'ok'); return; }
+      openDailyLayout(L, false);
+      toast('Daily Samppl #' + d.num + ' — record a samppl, then post it from Daily', 'ok', 5000);
+    },
+    playFlip: function (f, d) {
+      let L = dailyTrackLayout(d, f.data);
+      if (!L || !L.take) { toast("That samppl couldn't be read", 'error'); return; }
+      L.hasTimes = Array.isArray(f.data && f.data.p) && f.data.p.length === 36 && f.data.p.some(function (t) { return t > 0; });
+      shareBy = f.by || null;
+      openDailyLayout(L, true);
+    },
+    remixFlip: function (f, d) {
+      dailyHost.playFlip(f, d);
+      remixPending = true;     // once it has played: "your turn — play over it"
+    },
+    signIn: function () { openAuth(); },
+    handle: function () { return signedIn() ? auth.user.username : ''; },
+    onClose: function () { if (dom.dailyBtn) dom.dailyBtn.focus({ preventScroll: true }); }
+  };
+
+  async function openDaily() {
+    toggleShareMenu(false);
+    try {
+      let mod = await loadMod('daily');
+      if (!daily.sheet) daily.sheet = mod.createDailySheet(dailyHost);
+      daily.sheet.open();
+    } catch (err) {
+      toast("Couldn't open Daily Samppl — check your connection", 'error');
+    }
+  }
+
+  // The topbar button shows today's number and a dot until you've looked today.
+  function markDailySeen(d) {
+    if (!d || !dom.dailyBtn) return;
+    dom.dailyNum.textContent = '#' + d.num;
+    try { localStorage.setItem(DAILY_SEEN_KEY, d.day); } catch (err) { /* blocked */ }
+    dom.dailyDot.hidden = true;
+  }
+  async function peekDaily() {
+    if (!dom.dailyBtn) return;
+    let r = await api('GET', '/api/daily');
+    if (!r.ok || !r.data || !r.data.track) { dom.dailyBtn.hidden = true; return; }   // no backend (static hosting): no Daily
+    daily.last = r.data;
+    dom.dailyNum.textContent = '#' + r.data.num;
+    let seen = '';
+    try { seen = localStorage.getItem(DAILY_SEEN_KEY) || ''; } catch (err) { seen = ''; }
+    dom.dailyDot.hidden = seen === r.data.day;
+  }
+
+  function bindShareAndStory() {
+    if (dom.dailyBtn) {
+      dom.dailyBtn.addEventListener('click', openDaily);
+      setTimeout(peekDaily, 1500);
+    }
+    if (!dom.shareMenu) return;
+    dom.shareLinkItem.addEventListener('click', function () { toggleShareMenu(false); shareLink(); });
+    dom.shareVideoItem.addEventListener('click', openStory);
+    dom.shareMidiItem.addEventListener('click', function () { toggleShareMenu(false); exportMidi(); });
+    document.addEventListener('pointerdown', function (e) {
+      if (dom.shareMenu.hidden) return;
+      if (dom.shareMenu.contains(e.target) || dom.shareBtn.contains(e.target)) return;
+      toggleShareMenu(false);
+    }, true);
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape') return;
+      if (story.open) { e.preventDefault(); e.stopPropagation(); closeStory(); return; }
+      if (!dom.shareMenu.hidden) { e.preventDefault(); e.stopPropagation(); toggleShareMenu(false); dom.shareBtn.focus(); }
+    }, true);
+    [dom.takeLayer, dom.recBtn].forEach(function (b) { if (b) b.addEventListener('click', function () { b.classList.remove('is-nudge'); }); });
+    dom.storyClose.addEventListener('click', closeStory);
+    dom.storyRec.addEventListener('click', storyRecord);
+    dom.storySave.addEventListener('click', function () { if (story.video) downloadBlob(story.video.blob, story.video.name); });
+    dom.storyShare.addEventListener('click', async function () {
+      if (!story.video || !story.video.file) return;
+      try { await navigator.share({ files: [story.video.file], title: 'samppl' }); } catch (err) { /* cancelled */ }
+    });
+  }
+
+  function bindLayerEvents() {
+    if (!dom.infoTabs) return;
+    dom.tabKeymap.addEventListener('click', function () { setInfoView('keys'); });
+    dom.tabLayers.addEventListener('click', function () { setInfoView('layers'); });
+    dom.infoTabs.addEventListener('keydown', function (e) {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      e.stopPropagation();
+      setInfoView(infoView === 'layers' ? 'keys' : 'layers');
+      (infoView === 'layers' ? dom.tabLayers : dom.tabKeymap).focus();
+    });
+    dom.lyList.addEventListener('click', function (e) {
+      let btn = e.target.closest('button[data-act]');
+      let chip = e.target.closest('.ly-chip');
+      if (!btn || !chip) return;
+      let l = Number(chip.getAttribute('data-l'));
+      let act = btn.getAttribute('data-act');
+      if (act === 'del') deleteLayer(l);
+      else if (act === 'mute') toggleMuteLayer(l);
+      else if (act === 'pick' && roll) { roll.selectLayer(l); dom.lyRoll.focus({ preventScroll: true }); }
+    });
+    dom.lyDelete.addEventListener('click', function () { if (roll) roll.deleteSelected(); });
   }
 
   // A looped samppl plays (and shares) as its loop repeated, ~16 s or more.
   function expandTake(take) {
-    if (!take || !take.loop || !take.loopMs) return take;
+    if (!take || !take.loop || !take.loopMs) return heardTake(take);
     let len = take.loopMs;
+    let heard = heardEvents(take);
     let reps = Math.max(2, Math.ceil(16000 / len));
     reps = Math.min(reps, Math.max(1, Math.floor(CONFIG.REC_MAX_MS / len)));
-    reps = Math.min(reps, Math.max(1, Math.floor(CONFIG.REC_MAX_EVENTS / Math.max(1, take.events.length))));
+    reps = Math.min(reps, Math.max(1, Math.floor(CONFIG.REC_MAX_EVENTS / Math.max(1, heard.length))));
     let events = [];
-    for (let r = 0; r < reps; r++) take.events.forEach(function (e) { events.push({ i: e.i, t: e.t + r * len, d: e.d }); });
+    for (let r = 0; r < reps; r++) heard.forEach(function (e) { let c = { i: e.i, t: e.t + r * len, d: e.d }; if (e.l) c.l = e.l; events.push(c); });
     return { events: events, ms: reps * len };
   }
+
+  // The take as it leaves the page (share links): heard layers only, loops repeated.
+  function shareTakeOf(take) { return take.loop ? expandTake(take) : heardTake(take); }
+  function layerString(events) { return events.map(function (e) { return Math.min(35, layerOf(e)).toString(36); }).join(''); }
 
   // Keep one saved samppl per layering session, updated as layers change.
   function saveLayeredBeat() {
@@ -4202,7 +5002,11 @@
     let ms = 0;
     events.forEach(function (e) { ms = Math.max(ms, e.t + e.d); });
     state.take = { events: events, ms: ms };
+    takeHistory = [];
+    let drums = drumsAtWall(rec.start + first);
+    if (drums) state.take.drums = drums;
     renderRec();
+    setInfoView('layers');
     saveSoon();
     let savedId = addBeat(state.take);
     if (savedId) {
@@ -4231,9 +5035,11 @@
     }
     if (rec.status !== 'idle') finishRecording();
     if (metro.on) stopMetro();
+    if (groove.on) stopDrums();
     stopAll(true);
     replay.on = true;
-    replay.events = state.take.events.slice().sort(function (a, b) { return a.t - b.t; });
+    replay.events = heardEvents(state.take).slice().sort(function (a, b) { return a.t - b.t; });
+    if (!replay.events.length) { replay.on = false; toast('Every layer is muted'); renderRec(); return; }
     replay.idx = 0;
     stopClusterWarmup();
     stopWarmCycle();
@@ -4628,6 +5434,7 @@
 
   function stopReplay(quiet) {
     if (loop.on) { stopLoop(); renderRec(); }
+    if (groove.byReplay) stopDrums();
     if (!replay.on) return;
     replay.on = false;
     clearTimeout(replay.timer);
@@ -4638,6 +5445,22 @@
     for (let i = 0; i < 36; i++) if (!downKeys[i]) setDown(i, false);
     renderRec();
     if (!quiet) armWarmTimer();
+    if (remixPending && state.take) { remixPending = false; setTimeout(showRemixNudge, 400); }
+  }
+
+  // After a shared samppl has played once: "your turn". With a sound that
+  // lives in the page you can loop it and add your own layer on top; with a
+  // song, record your own take.
+  function showRemixNudge() {
+    if (!state.take) return;
+    let whose = shareBy ? '@' + shareBy + '\'s' : 'their';
+    if (activeKind === 'au' && dom.takeLayer) {
+      dom.takeLayer.classList.add('is-nudge');
+      toast('Your turn — play over ' + whose + ' beat', 'ok', 7000, { label: 'Play over it', fn: function () { dom.takeLayer.classList.remove('is-nudge'); toggleLayer(); } });
+    } else {
+      dom.recBtn.classList.add('is-nudge');
+      toast('Your turn — make your own samppl from it', 'ok', 7000, { label: 'Record', fn: function () { dom.recBtn.classList.remove('is-nudge'); toggleRec(); } });
+    }
   }
 
   // Show the key going down when its sound is due, not when it's pressed early.
@@ -5008,6 +5831,7 @@
     }
     if (auth.menuOpen && event.key === 'Escape') { event.preventDefault(); closeMenu(); return; }
     if (metro.popOpen && event.key === 'Escape') { event.preventDefault(); closeMetroPop(); return; }
+    if (groove.popOpen && event.key === 'Escape') { event.preventDefault(); closeDrumPop(); return; }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (isTyping(event.target)) return;
     if (SITE_MODE === 'landing' && demoEngine && event.key === 'Enter') return;
@@ -5384,7 +6208,14 @@
         return o;
       });
     }
-    if (includeTake && state.take) data.k = encodeTake(state.take);
+    if (includeTake && state.take) {
+      // What the link plays: muted layers stay home, a loop goes out repeated.
+      let st = shareTakeOf(state.take);
+      data.k = encodeTake(st);
+      if (layerCount(state.take) > 1) data.le = layerString(st.events);
+      let dr = state.take.drums;
+      if (dr && dr.p && dr.bpm) data.dr = { p: dr.p, bpm: Math.round(dr.bpm * 10) / 10, ph: Math.max(0, Math.min(15, Math.round(dr.ph || 0))) };
+    }
     if (kindOf(state.videoId) === 'sc' && artCache[state.videoId]) data.a = artCache[state.videoId];
     return data;
   }
@@ -5401,7 +6232,7 @@
     if (!raw || typeof raw !== 'object') return null;
     // v2
     if (raw.v === 2 && isSongId(raw.id) && Array.isArray(raw.p) && raw.p.length === 36) {
-      return {
+      let L = {
         videoId: raw.id,
         title: typeof raw.t === 'string' && raw.t ? raw.t.slice(0, 200) : 'YouTube video',
         layout: raw.n === 16 ? 16 : 36,
@@ -5424,6 +6255,17 @@
           };
         }) : []
       };
+      // Which layer each hit is on (one base-36 digit per hit) and the drum loop it was played over.
+      if (L.take && typeof raw.le === 'string' && raw.le.length === L.take.events.length && /^[1-9a-z]+$/.test(raw.le)) {
+        let top = 1;
+        L.take.events.forEach(function (e, k) { let l = parseInt(raw.le.charAt(k), 36); if (l > 1) { e.l = l; if (l > top) top = l; } });
+        L.take.layers = top;
+      }
+      if (L.take && raw.dr && typeof raw.dr === 'object' && ['boombap', 'lofi', 'trap', 'house'].indexOf(raw.dr.p) !== -1 &&
+          Number(raw.dr.bpm) >= 40 && Number(raw.dr.bpm) <= 240 && Number.isInteger(raw.dr.ph) && raw.dr.ph >= 0 && raw.dr.ph <= 15) {
+        L.take.drums = { p: raw.dr.p, bpm: Number(raw.dr.bpm), ph: raw.dr.ph };
+      }
+      return L;
     }
     // v1: 16 pads in 1234/QWER/ASDF/ZXCV order.
     if (/^[A-Za-z0-9_-]{11}$/.test(String(raw.videoId || '')) && Array.isArray(raw.pads) && raw.pads.length === 16) {
@@ -5454,6 +6296,12 @@
     data.o = state.origTimes.map(function (t) { return round(t, 2); }); // local only, not in share links
     data.ul = userChoseLayout ? 1 : 0; // local only: remember explicit 16/36 toggle
     if (state.take && state.take.loop) { data.lp = state.take.loopMs; data.ly = state.take.layers || 1; }  // local only
+    if (state.take) {
+      // Local only: every hit (muted layers too), which layer each is on, and what's muted.
+      data.k = encodeTake(state.take);
+      if (layerCount(state.take) > 1) data.le = state.take.events.map(function (e) { return Math.min(35, layerOf(e)).toString(36); }).join('');
+      if (takeMuted(state.take).length) data.lm = takeMuted(state.take).slice();
+    }
     try { localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(data)); } catch (err) { /* blocked */ }
   }
 
@@ -5468,6 +6316,7 @@
       let layout = normalizeLayout(shared.data);
       if (layout) {
         shareBy = typeof shared.by === 'string' ? shared.by : null;
+        shareFlips = Number(shared.flips) > 0 ? Math.floor(Number(shared.flips)) : 0;
         if (shared.data.a && kindOf(layout.videoId) === 'sc') artCache[layout.videoId] = String(shared.data.a);
         return { layout: layout, fromShare: true };
       }
@@ -5491,6 +6340,10 @@
         let layout = normalizeLayout(parsed);
         if (layout) {
           if (layout.take && parsed.lp > 0) { layout.take.loop = true; layout.take.loopMs = parsed.lp; layout.take.layers = parsed.ly || 1; }
+          if (layout.take && typeof parsed.le === 'string' && parsed.le.length === layout.take.events.length) {
+            layout.take.events.forEach(function (e, k) { let l = parseInt(parsed.le.charAt(k), 36); if (l > 1) e.l = l; });
+            if (Array.isArray(parsed.lm)) layout.take.muted = parsed.lm.filter(function (l) { return l >= 1 && l <= 35; });
+          }
           if (parsed && parsed.ul) {
             userChoseLayout = true;
           } else if (!layout.take) {
@@ -5517,7 +6370,7 @@
       state.origTimes = (L.origTimes || L.times).slice();
       pendingLayout = L;
       bootFromShare = boot.fromShare;
-      if (boot.fromShare && L.take) autoPlayTake = true;
+      if (boot.fromShare && L.take) { autoPlayTake = true; remixPending = true; }
     } else {
       state.videoId = CONFIG.DEFAULT_VIDEO.id;
       state.title = CONFIG.DEFAULT_VIDEO.title;
@@ -5547,7 +6400,14 @@
     return t.length > 60 ? t.slice(0, 57) + '…' : t;
   }
 
-  async function onShare() {
+  // With a samppl on the keys, Share opens a small menu (link, video, MIDI);
+  // without one it just sends the link, as before.
+  function onShare() {
+    if (activeKind !== 'none' && state.duration && hasTakeHits()) { toggleShareMenu(); return; }
+    shareLink();
+  }
+
+  async function shareLink() {
     if (activeKind === 'none') { nudgeSource(); return; }
     if (!state.videoId || !state.duration) { toast('Wait for the song to load', 'warn'); return; }
     if (rec.status === 'rec') finishRecording();
@@ -5629,10 +6489,17 @@
       'nameSignOut', 'authOr', 'authDevLink',
       'metroWrap', 'metroPill', 'metroToggle', 'metroToggleLabel', 'metroDot', 'metroBpmTxt', 'metroOpen', 'metroPop',
       'metroBeats', 'metroTap', 'metroDown', 'metroUp', 'metroInput', 'metroAccent', 'metroVol', 'metroSnap',
+      'drumWrap', 'drumPill', 'drumOpen', 'drumDot', 'drumName', 'drumPop', 'drumPats', 'drumVol', 'drumNote', 'drumToggle', 'drumToggleLabel',
+      'srcBar', 'barUpload', 'barRecord', 'barSong', 'barResume',
       'appLoader', 'loaderFill', 'loaderCaption',
       'auWave', 'tlWave', 'micDock', 'micBtn', 'micCap', 'fileBtn', 'fileInput', 'dockBeats', 'dockBeatsCount',
       'coach', 'coachClose', 'takeLayer', 'takeLayerLabel', 'takeUndo',
-      'srcTabs', 'addSheet', 'addSheetSub', 'addSheetNote', 'addSheetClose'
+      'srcTabs', 'addSheet', 'addSheetSub', 'addSheetNote', 'addSheetClose',
+      'infoTabs', 'tabKeymap', 'tabLayers', 'layersCount', 'layersPanel', 'lyList', 'lyRoll', 'lyHint', 'lyDelete',
+      'moreBtn', 'moreLabel',
+      'shareMenu', 'shareLinkItem', 'shareVideoItem', 'shareVideoSub', 'shareMidiItem',
+      'story', 'storyCanvas', 'storyHelp', 'storyRec', 'storyRecLabel', 'storyDone', 'storySave', 'storyShare', 'storyClose',
+      'dailyBtn', 'dailyNum', 'dailyDot'
     ].forEach(function (id) { dom[id] = $(id); });
   }
 
@@ -5703,6 +6570,8 @@
         let meter = el('span', 'pad-meter');
         for (let b = 0; b < 4; b++) meter.appendChild(el('i'));
         button.appendChild(meter);
+        let name = el('span', 'pad-name');
+        button.appendChild(name);
         let col = row.indexOf(ch);
         button.style.setProperty('--wd', ((col / Math.max(1, row.length - 1)) * 0.42 + r * 0.07).toFixed(3) + 's');
         button.style.setProperty('--md', (-((i * 0.37) % 1)).toFixed(2) + 's');
@@ -5713,7 +6582,7 @@
         button.addEventListener('contextmenu', function (e) { e.preventDefault(); });
         if (warmupRun.active && !padReady[i]) button.classList.add('is-warming');
         rowEl.appendChild(button);
-        padEls[i] = { el: button, pos: dot };
+        padEls[i] = { el: button, pos: dot, name: name };
       });
       dom.board.appendChild(rowEl);
     });
@@ -5731,6 +6600,37 @@
       let dur = ex ? ex.buffer.duration : state.duration;
       let pct = dur ? (t / dur) * 100 : 0;
       padEls[k].pos.style.left = clamp(pct, 0, 100) + '%';
+    });
+    renderPadNames();
+  }
+
+  // On the starter kit every keycap says what it plays ("Fmaj9", "F bass",
+  // "kick") and its row's colour says which part of the kit it is. The name
+  // follows the slice the key points at, so it stays right after Shuffle or
+  // a dragged mark. Keys playing an added sound show nothing.
+  let starterInfo = null;     // { times, names, roles } from mods/starter.js
+  const ROLE_COLORS = { melody: 'var(--pop-yellow)', chords: 'var(--pop-pink)', bass: 'var(--pop-cyan)', drums: 'var(--pop-green)' };
+  function starterSliceOf(t) {
+    let s = -1;
+    for (let k = 0; k < starterInfo.times.length; k++) if (starterInfo.times[k] <= t + 0.002) s = k;
+    return s;
+  }
+  function renderPadNames() {
+    Object.keys(padEls).forEach(function (k) {
+      let p = padEls[k];
+      if (!p.name) return;
+      let i = Number(k);
+      let nm = '';
+      let role = '';
+      if (starterMode && starterInfo && !extraOf(i)) {
+        let s = starterSliceOf(state.times[i]);
+        if (s >= 0) { nm = starterInfo.names[s] || ''; role = starterInfo.roles[s] || ''; }
+      }
+      p.name.textContent = nm;
+      p.el.classList.toggle('has-name', !!nm);
+      if (role) p.el.setAttribute('data-role', role); else p.el.removeAttribute('data-role');
+      p.el.style.setProperty('--c', ROLE_COLORS[role] || padColor(i));
+      p.el.setAttribute('aria-label', 'Key ' + keyLabel(i) + (nm ? ', ' + nm : ''));
     });
   }
 
@@ -5935,6 +6835,38 @@
     }
     dom.shareLabel.textContent = state.take ? 'Share samppl' : 'Share';
     document.body.classList.toggle('is-recording', status === 'rec');
+    fitRecRow();
+    renderInfoTabs();
+    syncPlayhead();
+  }
+
+  /* A take adds Play samppl · Layer · ✕ to the record row. Rather than let the
+     row wrap (and push the keys down), shrink it one step at a time (labels to
+     icons, see style.css "record row") until the deck bar is no taller than it
+     is without the take. */
+  let fitWatch = null;
+  function fitRecRow() {
+    let rg = dom.takeBar && dom.takeBar.parentElement;
+    let bar = rg && rg.parentElement;
+    if (!rg || !bar) return;
+    if (!fitWatch && window.ResizeObserver) {
+      let raf = 0, lastW = bar.clientWidth;
+      fitWatch = new ResizeObserver(function () {
+        if (bar.clientWidth === lastW) return;
+        lastW = bar.clientWidth;
+        cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(fitRecRow);
+      });
+      fitWatch.observe(bar);
+    }
+    rg.removeAttribute('data-fit');
+    if (dom.takeBar.hidden) return;
+    dom.takeBar.hidden = true;
+    let base = bar.offsetHeight;
+    dom.takeBar.hidden = false;
+    for (let level = 1; level <= 4 && bar.offsetHeight > base + 1; level++) {
+      rg.setAttribute('data-fit', String(level));
+    }
   }
 
   function renderRecClock() {
@@ -6418,7 +7350,7 @@
         b.xs.every(function (x, i) { return extras[i] && extras[i].id === x.id; }) &&
         JSON.stringify(b.ps) === JSON.stringify(state.padSrc);
       closeBeats();
-      if (onKeys) { onShare(); return; }
+      if (onKeys) { shareLink(); return; }
       loadBeat(b);
       toast('Opened it — tap Share to send it with its extra sounds', 'ok');
       return;
@@ -6652,8 +7584,21 @@
     }
     saveNow();
     dom.authSentTo.textContent = email;
-    dom.authDevLink.hidden = !r.data.devLink;
-    if (r.data.devLink) dom.authDevLink.href = r.data.devLink;
+    // Local testing only: the Worker returns devLink on localhost alone, and
+    // the button is created here so production HTML never carries it.
+    if (dom.authDevLink) dom.authDevLink.hidden = true;
+    if (r.data.devLink) {
+      if (!dom.authDevLink) {
+        let a = document.createElement('a');
+        a.className = 'btn btn-primary btn-block dev-link';
+        a.id = 'authDevLink';
+        a.textContent = 'Open the sign-in link (local testing)';
+        dom.authSentTo.closest('p').insertAdjacentElement('afterend', a);
+        dom.authDevLink = a;
+      }
+      dom.authDevLink.href = r.data.devLink;
+      dom.authDevLink.hidden = false;
+    }
     showAuthStep('sent');
   }
 
@@ -7087,7 +8032,7 @@
       dom.gate.classList.add('is-share');
       let k = kindOf(pendingLayout.videoId);
       dom.gateNote.textContent = (k === 'au' ? 'Plays right here in your browser.' : k === 'sc' ? 'Plays through SoundCloud.' : 'Plays through YouTube.') +
-        ' Nothing to install.';
+        ' Nothing to install.' + (shareFlips >= 2 ? ' ' + shareFlips + ' samppls made from this ' + (k === 'au' ? 'sound' : 'track') + ' so far.' : '');
       let who = shareBy ? '@' + shareBy : 'Someone';
       if (pendingLayout.take) {
         dom.gateEyebrow.textContent = 'A samppl for you';
@@ -7407,15 +8352,21 @@
     window.addEventListener('blur', onWindowBlur);
     window.addEventListener('focus', function () { dom.focusShield.hidden = true; });
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden) { releaseEverything(); coolAllSlots(); if (metro.on) stopMetro(); }
+      if (document.hidden) { releaseEverything(); coolAllSlots(); if (metro.on) stopMetro(); if (groove.on) stopDrums(); }
     });
     document.addEventListener('pointerdown', function (e) {
       let t = e.target && e.target.closest ? e.target : null;
       if (!t || !t.closest('.omnibox')) closePanel();
       if (auth.menuOpen && (!t || (!t.closest('#userMenu') && !t.closest('#settingsBtn')))) closeMenu();
       if (metro.popOpen && (!t || !t.closest('#metroWrap'))) closeMetroPop();
+      if (groove.popOpen && (!t || !t.closest('#drumWrap'))) closeDrumPop();
     });
     bindMetroEvents();
+    bindDrumEvents();
+    bindLayerEvents();
+    bindMore();
+    bindShareAndStory();
+    bindSourceBar();
   }
 
   /* ---------------------------------------------------------------------
@@ -7441,8 +8392,25 @@
     visualTimers: [],
     taps: [],
     ticks: 0,
-    lastClick: 0,     // AudioContext time of the latest scheduled click (the beat grid)
-    snap: 0           // 0 = off, 16 = snap taps to 1/16 notes, 8 = to 1/8 notes
+    lastClick: 0,     // AudioContext time of the latest scheduled beat (the beat grid)
+    step: 0,          // next 1/16 step of the bar (0..15) the clock will schedule
+    barAt: 0,         // AudioContext time of the latest scheduled bar start
+    snap: 16          // 0 = off, 16 = snap taps to 1/16 notes, 8 = to 1/8 notes (on for first-timers)
+  };
+
+  /* Drum loop (mods/groove.js, loaded on first use). It plays on the same
+     clock as the metronome, so BPM, tap tempo and Snap to beat all follow it. */
+  const DRUMS_KEY = 'samppl_drums_v1';
+  const groove = {
+    on: false,
+    pattern: 'lofi',
+    vol: 0.8,
+    auto: true,        // start with the first key on the starter kit (until you stop the drums yourself)
+    eng: null,
+    loading: null,
+    byReplay: false,   // started by a replay: stops with it
+    popOpen: false,
+    vis: []
   };
 
   function loadMetroPrefs() {
@@ -7452,7 +8420,7 @@
         if (saved.bpm >= 40 && saved.bpm <= 220) metro.bpm = Math.round(saved.bpm);
         if (typeof saved.accent === 'boolean') metro.accent = saved.accent;
         if (saved.level === 0 || saved.level === 1 || saved.level === 2) metro.level = saved.level;
-        if (saved.snap === 8 || saved.snap === 16) metro.snap = saved.snap;
+        if (saved.snap === 0 || saved.snap === 8 || saved.snap === 16) metro.snap = saved.snap;
       }
     } catch (err) { /* ignore */ }
   }
@@ -7527,34 +8495,63 @@
     }
   }
 
+  /* One clock for the metronome click, the drum loop and Snap to beat: a
+     look-ahead scheduler on the AudioContext clock (Chris Wilson pattern)
+     walking 1/16 steps. setInterval only wakes it up; every sound is
+     scheduled at an exact AudioContext time. It runs while the click OR the
+     drums are on, and Snap uses its beat grid either way. */
+  function clockOn() { return metro.on || groove.on; }
+
   function metroScheduler() {
-    if (!metro.on || !metro.ctx) return;
-    let lookahead = 0.1; // 100ms lookahead (Chris Wilson pattern)
-    let step = 60 / metro.bpm;
+    if (!clockOn() || !metro.ctx) return;
+    let lookahead = 0.12;
     while (metro.nextTime < metro.ctx.currentTime + lookahead) {
-      scheduleMetroClick(metro.nextTime, metro.beat);
-      metro.lastClick = metro.nextTime;
-      metro.nextTime += step;
-      metro.beat = (metro.beat + 1) % 4;
+      let sixteenth = 60 / metro.bpm / 4;
+      let s = metro.step;
+      if (s % 4 === 0) {
+        if (s === 0) metro.barAt = metro.nextTime;
+        if (metro.on) scheduleMetroClick(metro.nextTime, s / 4);
+        if (groove.on) flashDrumsAt(metro.nextTime, s / 4);
+        metro.lastClick = metro.nextTime;
+      }
+      if (groove.on && groove.eng) groove.eng.schedule(groove.pattern, s, metro.nextTime, sixteenth);
+      metro.nextTime += sixteenth;
+      metro.step = (s + 1) % 16;
     }
+  }
+
+  // Start the clock unless it already runs: 1/16 step `step` falls at `at`.
+  function startClock(at, step) {
+    let ctx = ensureMetroCtx();
+    if (!ctx) return false;
+    if (metro.timer) return true;
+    metro.step = step || 0;
+    metro.nextTime = Math.max(at || 0, ctx.currentTime + 0.01);
+    metro.lastClick = 0;
+    metro.barAt = metro.nextTime - metro.step * (60 / metro.bpm / 4);
+    metro.timer = setInterval(metroScheduler, 25);
+    metroScheduler();
+    return true;
+  }
+
+  function stopClockIfIdle() {
+    if (clockOn()) return;
+    clearInterval(metro.timer);
+    metro.timer = null;
+    metro.lastClick = 0;
   }
 
   function startMetro() {
     let ctx = ensureMetroCtx();
     if (!ctx) { toast('Audio is not available in this browser', 'warn'); return; }
     metro.on = true;
-    metro.beat = 0;
-    metro.nextTime = ctx.currentTime + 0.025;
-    clearInterval(metro.timer);
-    metroScheduler();
-    metro.timer = setInterval(metroScheduler, 25);
+    startClock(ctx.currentTime + 0.025, 0);   // already running for the drums: the click joins on the next beat
     renderMetro();
   }
 
   function stopMetro() {
     metro.on = false;
-    clearInterval(metro.timer);
-    metro.timer = null;
+    stopClockIfIdle();
     metro.visualTimers.forEach(clearTimeout);
     metro.visualTimers = [];
     if (dom.metroDot) dom.metroDot.classList.remove('is-hit', 'is-downbeat');
@@ -7592,9 +8589,10 @@
       let avgMs = sum / (metro.taps.length - 1);
       if (avgMs > 250 && avgMs < 1600) {
         setMetroBpm(60000 / avgMs);
-        if (metro.on && metro.ctx) {
-          // Resync phase cleanly to the user's tap!
-          metro.beat = 1;
+        if (clockOn() && metro.ctx) {
+          // Resync phase cleanly to the user's tap: the tap was beat 1.
+          metro.step = 4;
+          metro.barAt = metro.ctx.currentTime;
           metro.nextTime = metro.ctx.currentTime + (60 / metro.bpm);
         }
       }
@@ -7645,6 +8643,7 @@
       dom.metroSnap.textContent = 'Snap to beat · ' + (metro.snap ? '1/' + metro.snap : 'off');
       dom.metroSnap.setAttribute('aria-pressed', metro.snap ? 'true' : 'false');
     }
+    renderDrums();
   }
 
   function bindMetroEvents() {
@@ -7710,8 +8709,290 @@
       metro.snap = metro.snap === 0 ? 16 : (metro.snap === 16 ? 8 : 0);
       renderMetro();
       saveMetroPrefs();
-      if (metro.snap && !metro.on) toast('Snap works while the metronome is running');
+      if (metro.snap && !clockOn()) toast('Snap works while the metronome or the drums are running');
     });
+  }
+
+  /* ---------- drum loop ---------- */
+  function loadDrumPrefs() {
+    try {
+      let saved = JSON.parse(localStorage.getItem(DRUMS_KEY) || 'null');
+      if (saved && typeof saved === 'object') {
+        if (typeof saved.pattern === 'string') groove.pattern = saved.pattern;
+        if (saved.vol >= 0 && saved.vol <= 1) groove.vol = saved.vol;
+        if (saved.auto === false) groove.auto = false;
+      }
+    } catch (err) { /* ignore */ }
+  }
+
+  function saveDrumPrefs() {
+    try { localStorage.setItem(DRUMS_KEY, JSON.stringify({ pattern: groove.pattern, vol: groove.vol, auto: groove.auto })); } catch (err) { /* ignore */ }
+  }
+
+  function ensureDrums() {
+    if (groove.eng) return Promise.resolve(groove.eng);
+    if (!groove.loading) {
+      groove.loading = loadMod('groove').then(function (mod) {
+        let ctx = audioCtx();
+        if (!ctx || !au.out) throw new Error('no audio');
+        groove.eng = mod.createDrums(ctx, au.out);
+        groove.eng.setVolume(groove.vol);
+        if (!groove.eng.has(groove.pattern)) groove.pattern = 'lofi';
+        renderDrums();
+        return groove.eng;
+      }).catch(function (err) { groove.loading = null; throw err; });
+    }
+    return groove.loading;
+  }
+
+  // opts: { at: AudioContext time for `step` when the clock isn't running yet, step, pattern }
+  async function startDrums(opts) {
+    opts = opts || {};
+    try { await ensureDrums(); } catch (err) { toast("Couldn't load the drums — check your connection", 'warn'); return false; }
+    if (opts.pattern && groove.eng.has(opts.pattern)) groove.pattern = opts.pattern;
+    groove.on = true;
+    groove.byReplay = false;
+    let ctx = metro.ctx;
+    if (!startClock(opts.at || (ctx ? ctx.currentTime + 0.03 : 0), opts.step || 0)) { groove.on = false; renderDrums(); return false; }
+    renderDrums();
+    return true;
+  }
+
+  function stopDrums() {
+    groove.on = false;
+    groove.byReplay = false;
+    groove.vis.forEach(clearTimeout);
+    groove.vis = [];
+    stopClockIfIdle();
+    renderDrums();
+  }
+
+  function flashDrumsAt(time, beat) {
+    if (!dom.drumDot || !metro.ctx) return;
+    let ms = Math.max(0, Math.round((time - metro.ctx.currentTime) * 1000));
+    groove.vis.push(setTimeout(function () {
+      if (!groove.on || !dom.drumDot) return;
+      dom.drumDot.classList.remove('is-hit', 'is-downbeat');
+      void dom.drumDot.offsetWidth;
+      dom.drumDot.classList.add(beat === 0 ? 'is-downbeat' : 'is-hit');
+      setTimeout(function () { if (dom.drumDot) dom.drumDot.classList.remove('is-hit', 'is-downbeat'); }, 110);
+    }, ms));
+    if (groove.vis.length > 16) groove.vis.shift();
+  }
+
+  /* Where the drum bar was at a moment of a recording (wall ms, now() clock):
+     stored with the take so Play samppl brings the drums back in time. */
+  function drumsAtWall(wallMs) {
+    if (!groove.on || !metro.ctx || !metro.barAt) return null;
+    let sixteenth = 60 / metro.bpm / 4;
+    let at = metro.ctx.currentTime + (wallMs - now()) / 1000;
+    let ph = ((at - metro.barAt) / sixteenth) % 16;
+    if (ph < 0) ph += 16;
+    return { p: groove.pattern, bpm: metro.bpm, ph: round(ph, 3) };
+  }
+
+  // A replay of an own-sound take that starts at AudioContext time `base`.
+  function drumsForReplay(take, base) {
+    let d = take && take.drums;
+    if (!d) { if (groove.on) stopDrums(); return; }
+    let wasOn = groove.on && !groove.byReplay;
+    if (d.bpm >= 40 && d.bpm <= 220) { metro.bpm = Math.round(d.bpm); renderMetro(); }
+    let sixteenth = 60 / metro.bpm / 4;
+    let first = Math.ceil(d.ph - 1e-6);
+    let at = base + (first - d.ph) * sixteenth;
+    // Restart the clock on the take's grid.
+    groove.on = false;
+    clearInterval(metro.timer);
+    metro.timer = null;
+    startDrums({ at: at, step: first % 16, pattern: d.p }).then(function (ok) { if (ok) groove.byReplay = !wasOn; });
+  }
+
+  function openDrumPop() {
+    if (!dom.drumPop) return;
+    if (metro.popOpen) closeMetroPop();
+    groove.popOpen = true;
+    dom.drumPop.hidden = false;
+    if (dom.drumWrap) {
+      let r = dom.drumWrap.getBoundingClientRect();
+      let alignRight = r.left + 240 > window.innerWidth - 12 && r.right >= 240;
+      dom.drumPop.style.left = alignRight ? 'auto' : '0';
+      dom.drumPop.style.right = alignRight ? '0' : 'auto';
+    }
+    if (dom.drumOpen) dom.drumOpen.setAttribute('aria-expanded', 'true');
+    ensureDrums().catch(function () { /* the Start button reports it */ });
+  }
+
+  function closeDrumPop() {
+    if (!dom.drumPop) return;
+    groove.popOpen = false;
+    dom.drumPop.hidden = true;
+    if (dom.drumOpen) dom.drumOpen.setAttribute('aria-expanded', 'false');
+  }
+
+  function renderDrums() {
+    if (!dom.drumPill) return;
+    dom.drumPill.classList.toggle('is-on', groove.on);
+    let chip = dom.drumPats ? dom.drumPats.querySelector('[data-pat="' + groove.pattern + '"]') : null;
+    if (dom.drumName) dom.drumName.textContent = groove.on && chip ? chip.textContent : 'Drums';
+    if (dom.drumPats) {
+      Array.prototype.forEach.call(dom.drumPats.querySelectorAll('[data-pat]'), function (b) {
+        b.setAttribute('aria-checked', b.dataset.pat === groove.pattern ? 'true' : 'false');
+      });
+    }
+    if (dom.drumToggle) {
+      dom.drumToggle.setAttribute('aria-pressed', groove.on ? 'true' : 'false');
+      dom.drumToggle.classList.toggle('is-on', groove.on);
+    }
+    if (dom.drumToggleLabel) dom.drumToggleLabel.textContent = groove.on ? 'Stop' : 'Start';
+    if (dom.drumVol && document.activeElement !== dom.drumVol) dom.drumVol.value = String(Math.round(groove.vol * 100));
+    if (dom.drumNote) dom.drumNote.textContent = 'Locked to ' + metro.bpm + ' BPM · set it in the metronome';
+  }
+
+  function bindDrumEvents() {
+    loadDrumPrefs();
+    renderDrums();
+    if (!dom.drumOpen) return;
+    dom.drumOpen.addEventListener('click', function () {
+      if (groove.popOpen) closeDrumPop(); else openDrumPop();
+    });
+    dom.drumToggle.addEventListener('click', function () {
+      if (groove.on) { stopDrums(); groove.auto = false; saveDrumPrefs(); }
+      else startDrums();
+    });
+    dom.drumPats.addEventListener('click', function (e) {
+      let b = e.target.closest ? e.target.closest('[data-pat]') : null;
+      if (!b) return;
+      groove.pattern = b.dataset.pat;
+      saveDrumPrefs();
+      renderDrums();
+      if (!groove.on) startDrums();
+    });
+    dom.drumVol.addEventListener('input', function () {
+      groove.vol = clamp(Number(dom.drumVol.value) / 100, 0, 1);
+      if (groove.eng) groove.eng.setVolume(groove.vol);
+      saveDrumPrefs();
+    });
+  }
+
+  /* ---------- starter kit ----------
+     A first visit (or a return after a song) opens on a built-in lo-fi kit
+     (mods/starter.js) so the keys play music at once; Upload / Record / Song
+     sit in a slim bar on top of it. The first key also starts the drum loop. */
+  const STARTER_HINT_KEY = 'samppl_starter_hint';
+  let starterMode = false;
+  let starterHintOn = false;
+  let starterAutoDone = false;
+
+  async function loadStarter() {
+    // Not a new au.loadTok: a sound you open meanwhile must win, not be cancelled.
+    let tok = au.loadTok;
+    let ctx = audioCtx();
+    if (!ctx) { toast("This browser can't play audio", 'error'); enterEmptyStart(); return; }
+    setKeysCharging(true);
+    let L = pendingLayout && pendingLayout.videoId === STARTER_ID ? pendingLayout : null;
+    // A song or another sound picked while the kit renders wins.
+    function stale() { return tok !== au.loadTok || state.videoId !== STARTER_ID; }
+    let kit = null;
+    let analysis = null;
+    try {
+      let mods = await Promise.all([loadMod('groove'), loadMod('starter')]);
+      kit = await mods[1].renderStarter(mods[0]);
+      if (stale()) return;
+      analysis = await auAnalyze(kit.buffer);
+    } catch (err) {
+      if (stale()) return;
+      setKeysCharging(false);
+      finishLoader(true);
+      toast("Couldn't build the starter kit — pick a sound instead", 'warn');
+      enterEmptyStart();
+      return;
+    }
+    if (stale()) return;
+    analysis.bpm = kit.bpm;
+    if (kit.names && kit.roles) starterInfo = { times: kit.times.slice(), names: kit.names, roles: kit.roles };
+    auLoadBuffer(kit.buffer, analysis, { id: STARTER_ID, title: kit.title, origin: 'starter', kit: true, layout: L || { times: kit.times } });
+    ensureDrums().catch(function () { /* drums are optional */ });
+    setTimeout(showStarterHint, 900);
+  }
+
+  // Fallback when the starter kit can't be built: the "What do you want to sample?" card.
+  function enterEmptyStart() {
+    setStarterMode(false);
+    state.videoId = null;
+    state.title = '';
+    useKind('none');
+    setTitle('', '');
+    bindSourceCard();
+  }
+
+  function setStarterMode(on) {
+    let was = starterMode;
+    starterMode = !!on;
+    document.body.classList.toggle('is-starter', starterMode);
+    // The key ticks along the wave sit under the slim bar on the kit: redraw without them.
+    if (was !== starterMode && au.analysis && activeKind === 'au') renderWaveImage();
+    if (starterMode) dismissCoach();     // the slim bar names the ways in
+    if (!starterMode) clearStarterHint(false);
+    renderPadNames();
+  }
+
+  function showStarterHint() {
+    if (!starterMode || !dom.board) return;
+    // Wait for the loading wave to finish (it clears the status line).
+    if (dom.board.classList.contains('is-charging') || dom.board.classList.contains('is-wave')) { setTimeout(showStarterHint, 250); return; }
+    let seen = false;
+    try { seen = localStorage.getItem(STARTER_HINT_KEY) === '1'; } catch (err) { seen = false; }
+    if (seen) return;
+    starterHintOn = true;
+    dom.board.classList.add('is-hinting');
+    let touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    setKeysStatus(touch ? 'Tap the glowing keys to flip' : 'Tap Q · W · E · R to flip');
+  }
+
+  function clearStarterHint(seen) {
+    if (seen) { try { localStorage.setItem(STARTER_HINT_KEY, '1'); } catch (err) { /* ignore */ } }
+    if (!starterHintOn) return;
+    starterHintOn = false;
+    if (dom.board) dom.board.classList.remove('is-hinting');
+    let st = document.getElementById('keysStatus');
+    if (st && /to flip$/.test(st.textContent)) setKeysStatus('');
+  }
+
+  // Any live key: the hint has done its job; on the starter kit the drums come in.
+  function onFirstPlay() {
+    if (starterHintOn) clearStarterHint(true);
+    if (!starterMode || starterAutoDone || !groove.auto || groove.on || replay.on || loop.on) return;
+    starterAutoDone = true;
+    let ctx = metro.ctx || audioCtx();
+    if (ctx) startDrums({ at: ctx.currentTime + 0.005, step: 0 });
+  }
+
+  function focusSongSearch() {
+    if (!dom.omniInput) return;
+    try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (err) { window.scrollTo(0, 0); }
+    dom.omniInput.focus();
+    dom.omniInput.select();
+  }
+
+  function bindSourceBar() {
+    if (!dom.srcBar || SITE_MODE === 'landing') return;
+    if (dom.barUpload) dom.barUpload.addEventListener('click', function () { dismissCoach(); if (dom.fileInput) dom.fileInput.click(); });
+    if (dom.barRecord) dom.barRecord.addEventListener('click', function () { dismissCoach(); micToggle(); });
+    if (dom.barSong) dom.barSong.addEventListener('click', focusSongSearch);
+    if (dom.barResume) {
+      if (resumeSong) {
+        let name = cleanTitle(resumeSong.title) || 'your last song';
+        dom.barResume.querySelector('span').textContent = 'Continue ' + (name.length > 26 ? name.slice(0, 24) + '…' : name);
+        dom.barResume.hidden = false;
+        dom.barResume.addEventListener('click', openResumeSong);
+      } else dom.barResume.hidden = true;
+    }
+  }
+
+  function openResumeSong() {
+    if (!resumeSong) return;
+    if (resumeSong.layout) pendingLayout = resumeSong.layout;
+    loadSong(resumeSong.id, resumeSong.title);
   }
 
   // "#song=<id>&t=<title>" (from the landing page's song cards) opens the
@@ -7804,10 +9085,13 @@
     if (SITE_MODE === 'landing' || bootFromShare || explicitOpen) return;
     let id = state.videoId;
     if (id && isLocalAu(id) && id !== AU_SHARED_ID) return;
-    if (id && kindOf(id) !== 'au' && pendingLayout && pendingLayout.videoId === id) resumeSong = { id: id, title: state.title };
-    emptyStart = true;
-    state.videoId = null;
-    state.title = '';
+    if (id === STARTER_ID) return;
+    if (id && kindOf(id) !== 'au' && pendingLayout && pendingLayout.videoId === id) resumeSong = { id: id, title: state.title, layout: pendingLayout };
+    // Open on the starter kit: the keys make music straight away, and a last
+    // song is one tap away ("Continue" in the slim bar).
+    state.videoId = STARTER_ID;
+    state.title = 'Starter kit';
+    pendingLayout = null;
   }
 
   function bindSourceCard() {
@@ -7830,19 +9114,14 @@
       mic.addEventListener('click', function (e) { if (e.detail === 0) micToggle(); });
       mic.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     }
-    if (song) song.addEventListener('click', function () {
-      if (!dom.omniInput) return;
-      try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (err) { window.scrollTo(0, 0); }
-      dom.omniInput.focus();
-      dom.omniInput.select();
-    });
+    if (song) song.addEventListener('click', focusSongSearch);
     if (beats) beats.addEventListener('click', function () { openBeats('beats'); });
     if (resume) {
       if (resumeSong) {
         let name = cleanTitle(resumeSong.title) || 'your last song';
         resume.querySelector('span').textContent = 'Continue ' + (name.length > 34 ? name.slice(0, 32) + '…' : name);
         resume.hidden = false;
-        resume.addEventListener('click', function () { loadSong(resumeSong.id, resumeSong.title); });
+        resume.addEventListener('click', openResumeSong);
       } else resume.hidden = true;
     }
     renderBeatsCount();
@@ -8726,6 +10005,8 @@
       renderSrcTabs: renderSrcTabs
     },
     debugCanon: CANON,
+    groove: { state: groove, start: startDrums, stop: stopDrums, clockOn: clockOn, snapTarget: snapTarget },
+    starter: { id: STARTER_ID, load: loadStarter },
     onShuffle: onShuffle,
     buildShare: buildShareData,
     audio: {

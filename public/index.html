@@ -268,6 +268,11 @@
     </form>
 
     <div class="topbar-actions">
+      <button type="button" class="btn btn-quiet daily-btn" id="dailyBtn" aria-haspopup="dialog" data-tip="Today's sound and everyone's samppls">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 10.941c2.333 -3.308 .167 -7.823 -1 -8.941c0 3.395 -2.235 5.299 -3.667 6.706c-1.43 1.408 -2.333 3.621 -2.333 5.588c0 3.704 3.134 6.706 7 6.706s7 -3.002 7 -6.706c0 -1.712 -1.232 -4.403 -2.333 -5.588c-2.084 3.353 -3.257 3.353 -4.667 2.235"/></svg>
+        <span class="daily-label">Daily</span><span class="daily-num" id="dailyNum"></span>
+        <span class="daily-dot" id="dailyDot" aria-hidden="true" hidden></span>
+      </button>
       <button type="button" class="btn btn-quiet beats-btn" id="beatsBtn" aria-haspopup="dialog" data-tip="Your saved samppls">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M13 17a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M9 17v-13h10v13"/><path d="M9 8h10"/></svg>
         <span class="beats-label">My samppls</span>
@@ -306,6 +311,20 @@
         <button type="button" role="menuitem" class="menu-item" id="menuBeats">My samppls</button>
         <button type="button" role="menuitem" class="menu-item" id="menuSignOut" hidden>Sign out</button>
       </div>
+      <div class="menu share-menu" id="shareMenu" role="menu" aria-label="Share your samppl" hidden>
+        <button type="button" role="menuitem" class="menu-item share-item" id="shareLinkItem">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l6 -6"/><path d="M11 6l.46 -.54a5 5 0 0 1 7.07 7.07l-.53 .47"/><path d="M13 18l-.4 .53a5.07 5.07 0 0 1 -7.12 0a4.97 4.97 0 0 1 0 -7.07l.52 -.46"/></svg>
+          <span class="share-txt"><span>Send a link</span><small>They hear it, then add their own layer</small></span>
+        </button>
+        <button type="button" role="menuitem" class="menu-item share-item" id="shareVideoItem">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 10l4.55 -2.28a1 1 0 0 1 1.45 .9v6.76a1 1 0 0 1 -1.45 .9l-4.55 -2.28v-4z"/><path d="M3 8a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2z"/></svg>
+          <span class="share-txt"><span>Make a video</span><small id="shareVideoSub">9:16 for TikTok, Reels and Stories</small></span>
+        </button>
+        <button type="button" role="menuitem" class="menu-item share-item" id="shareMidiItem">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a1 1 0 0 1 1 -1h14a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1h-14a1 1 0 0 1 -1 -1z"/><path d="M8 4v10"/><path d="M12 4v10"/><path d="M16 4v10"/><path d="M8 14v6"/><path d="M12 14v6"/><path d="M16 14v6"/></svg>
+          <span class="share-txt"><span>Download MIDI</span><small>Every layer, for FL Studio, Ableton or Logic</small></span>
+        </button>
+      </div>
     </div>
   </header>
 
@@ -313,7 +332,14 @@
   <main class="stage">
 
     <section class="screen">
-      <div class="player-frame"><div id="player0"></div><div class="sc-screen" id="scScreen"></div><div class="au-screen" id="auScreen" aria-hidden="true"><canvas class="au-wave" id="auWave"></canvas><span class="au-live"><i></i>Recording</span></div><div class="video-hint" id="videoHint" aria-live="polite"></div><div class="src-card" id="srcCard">
+      <div class="player-frame"><div id="player0"></div><div class="sc-screen" id="scScreen"></div><div class="au-screen" id="auScreen" aria-hidden="true"><canvas class="au-wave" id="auWave"></canvas><span class="au-live"><i></i>Recording</span></div><div class="src-bar" id="srcBar" aria-label="Use your own sound">
+        <span class="src-bar-btns">
+          <button type="button" class="src-chip" id="barUpload"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"/><path d="M7 9l5 -5l5 5"/><path d="M12 4l0 12"/></svg><span>Upload</span></button>
+          <button type="button" class="src-chip" id="barRecord"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1 -6 0z"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v4"/><path d="M8 21h8"/></svg><span>Record</span></button>
+          <button type="button" class="src-chip" id="barSong"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"/><path d="M21 21l-6 -6"/></svg><span>Song</span></button>
+          <button type="button" class="src-chip src-chip-resume" id="barResume" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13 -8z"/></svg><span>Continue</span></button>
+        </span>
+      </div><div class="src-card" id="srcCard">
         <div class="src-title">What do you want to sample?</div>
         <div class="src-stickers">
           <button type="button" class="dock-side src-side" id="srcUpload" aria-label="Upload an audio file">
@@ -337,6 +363,7 @@
         </div>
         <div class="src-hint">any sound, any file, any song<span class="src-hint-drop"> · or drop a file here</span></div>
       </div></div>
+      <div class="video-hint" id="videoHint" aria-live="polite"></div>
     </section>
 
     <section class="info" aria-label="Song">
@@ -352,6 +379,10 @@
       <div class="timeline" id="timeline">
         <div class="tl-top">
           <span class="tl-caption">Key map</span>
+          <div class="info-tabs" id="infoTabs" role="tablist" aria-label="Card view" hidden>
+            <button type="button" role="tab" class="info-tab" id="tabKeymap" aria-selected="true" aria-controls="tlTrack">Key map</button>
+            <button type="button" role="tab" class="info-tab" id="tabLayers" aria-selected="false" aria-controls="layersPanel" tabindex="-1">Layers<span class="tab-count" id="layersCount"></span></button>
+          </div>
           <span class="tl-actions">
           <button type="button" class="tl-reset" id="resetAll" hidden data-tip="Put every key back where it started">
             <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14l-4 -4l4 -4"/><path d="M5 10h11a4 4 0 1 1 0 8h-1"/></svg>
@@ -362,6 +393,19 @@
         <div class="src-tabs" id="srcTabs" hidden></div>
         <div class="tl-track" id="tlTrack" data-tip="Drag a mark to move that key"><canvas class="tl-wave" id="tlWave" aria-hidden="true"></canvas></div>
         <div class="tl-times"><span>0:00</span><span id="tlEnd">0:00</span></div>
+        <div class="layers" id="layersPanel" role="tabpanel" aria-labelledby="tabLayers" hidden>
+          <div class="ly-body">
+            <div class="ly-list" id="lyList"></div>
+            <div class="ly-roll" id="lyRoll"></div>
+            <div class="ly-foot">
+              <span class="ly-hint" id="lyHint"></span>
+              <button type="button" class="btn btn-quiet btn-sm ly-delete" id="lyDelete" hidden>
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l16 0"/><path d="M10 11l0 6"/><path d="M14 11l0 6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"/><path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3"/></svg>
+                <span>Delete</span>
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div class="editor">
@@ -388,7 +432,7 @@
     <section class="deck" aria-label="Keys">
       <div class="deck-bar">
         <div class="deck-opts">
-          <div class="opt">
+          <div class="opt opt-adv">
             <span class="opt-label" id="lenLabel">Sound</span>
             <div class="seg" id="lengthSeg" role="radiogroup" aria-labelledby="lenLabel">
               <button type="button" role="radio" aria-checked="true" data-len="0" data-tip="Plays for as long as you hold the key">Hold</button>
@@ -398,7 +442,7 @@
               <button type="button" role="radio" aria-checked="false" data-len="2" data-tip="Every hit plays 2 seconds">2s</button>
             </div>
           </div>
-          <div class="opt">
+          <div class="opt opt-adv">
             <span class="opt-label" id="layoutLabel">Keys</span>
             <div class="seg" id="layoutSeg" role="radiogroup" aria-labelledby="layoutLabel">
               <button type="button" role="radio" aria-checked="false" data-layout="16" data-tip="A 4×4 pad grid">16</button>
@@ -443,6 +487,35 @@
               </button>
             </div>
           </div>
+          <div class="opt metro drums" id="drumWrap">
+            <div class="metro-pill" id="drumPill">
+              <button type="button" class="metro-open" id="drumOpen" aria-expanded="false" aria-controls="drumPop" data-tip="Drum loop">
+                <span class="metro-dot" id="drumDot" aria-hidden="true"></span>
+                <svg class="ico metro-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9c0-1.7 3.6-3 8-3s8 1.3 8 3s-3.6 3-8 3s-8-1.3-8-3z"/><path d="M4 9v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/><path d="M14.5 4.5l5-2.5"/><path d="M9.5 4.5l-5-2.5"/></svg>
+                <span id="drumName">Drums</span>
+                <svg class="ico metro-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6l6 -6"/></svg>
+              </button>
+            </div>
+            <div class="metro-pop drum-pop" id="drumPop" hidden role="dialog" aria-label="Drum loop">
+              <div class="drum-pats" id="drumPats" role="radiogroup" aria-label="Drum pattern">
+                <button type="button" class="metro-chip" role="radio" aria-checked="false" data-pat="boombap">Boom-Bap</button>
+                <button type="button" class="metro-chip" role="radio" aria-checked="true" data-pat="lofi">Lo-Fi</button>
+                <button type="button" class="metro-chip" role="radio" aria-checked="false" data-pat="trap">Trap</button>
+                <button type="button" class="metro-chip" role="radio" aria-checked="false" data-pat="house">House / UKG</button>
+              </div>
+              <label class="drum-vol"><span>Volume</span><input type="range" id="drumVol" min="0" max="100" step="1" value="80" aria-label="Drum volume"></label>
+              <div class="drum-note" id="drumNote">Locked to the BPM</div>
+              <button type="button" class="btn btn-primary metro-start" id="drumToggle" aria-pressed="false">
+                <svg class="ico ico-play" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M7 4.7v14.6a1 1 0 0 0 1.5.86l12-7.3a1 1 0 0 0 0-1.72l-12-7.3A1 1 0 0 0 7 4.7z"/></svg>
+                <svg class="ico ico-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></svg>
+                <span id="drumToggleLabel">Start</span>
+              </button>
+            </div>
+          </div>
+          <button type="button" class="more-btn" id="moreBtn" aria-expanded="false" data-tip="Sound length, 16 or 36 keys, Shuffle, Save keys">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l8 0"/><path d="M16 6l4 0"/><path d="M8 12l12 0"/><path d="M4 12l0 0"/><path d="M4 18l12 0"/><path d="M20 18l0 0"/><circle cx="14" cy="6" r="2"/><circle cx="6" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
+            <span id="moreLabel">More</span>
+          </button>
         </div>
 
         <div class="rec-group">
@@ -464,11 +537,11 @@
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg>
             </button>
           </div>
-          <button type="button" class="btn btn-quiet" id="shuffleBtn" data-tip="Move every key to a new spot in the song">
+          <button type="button" class="btn btn-quiet adv" id="shuffleBtn" aria-label="Shuffle" data-tip="Move every key to a new spot in the song">
             <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 4l3 3l-3 3"/><path d="M18 20l3 -3l-3 -3"/><path d="M3 7h3a5 5 0 0 1 5 5a5 5 0 0 0 5 5h5"/><path d="M21 7h-5a4.978 4.978 0 0 0 -3 1m-4 8a4.984 4.984 0 0 1 -3 1h-3"/></svg>
             <span>Shuffle</span>
           </button>
-          <button type="button" class="btn btn-quiet" id="saveKeys" data-tip="Save every key's spot to My keys">
+          <button type="button" class="btn btn-quiet adv" id="saveKeys" aria-label="Save keys" data-tip="Save every key's spot to My keys">
             <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 7v14l-6 -4l-6 4v-14a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4z"/></svg>
             <span>Save keys</span>
           </button>
@@ -625,7 +698,6 @@
           </button>
         </div>
         <p class="auth-lede">We sent a sign-in link to <b id="authSentTo"></b>. Open it on this device to finish. You can close this window.</p>
-        <a class="btn btn-primary btn-block dev-link" id="authDevLink" href="#" hidden>Open the sign-in link (local testing)</a>
         <button type="button" class="btn btn-quiet" id="authBack">Use a different email</button>
       </div>
 
@@ -653,6 +725,22 @@
   <div class="voice-mount" aria-hidden="true"><div id="player2"></div></div>
   <div class="voice-mount" aria-hidden="true"><div id="player3"></div></div>
   <div class="voice-mount" aria-hidden="true"><div id="player4"></div></div>
+  <div class="story" id="story" role="dialog" aria-modal="true" aria-label="Story Mode" hidden>
+    <div class="story-stage-wrap"><canvas class="story-stage" id="storyCanvas" aria-label="Your keys, in 9:16"></canvas></div>
+    <div class="story-side">
+      <div class="story-title">Story Mode</div>
+      <p class="story-help" id="storyHelp">Play your keys. They light up here too.</p>
+      <button type="button" class="btn btn-primary story-rec" id="storyRec">
+        <span class="rec-dot" aria-hidden="true"></span><span id="storyRecLabel">Record video</span>
+      </button>
+      <div class="story-done" id="storyDone" hidden>
+        <button type="button" class="btn btn-primary" id="storySave">Save video</button>
+        <button type="button" class="btn btn-quiet" id="storyShare" hidden>Share</button>
+      </div>
+      <button type="button" class="btn btn-quiet story-close" id="storyClose">Close</button>
+    </div>
+  </div>
+
 
   <script src="/app.js" defer></script>
   <script src="/landing.js" defer></script>

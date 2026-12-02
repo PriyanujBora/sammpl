@@ -2947,3 +2947,317 @@ html[data-site="landing"] .video-hint { display: none; }
 @media (max-width: 560px) {
   .pad.has-src::after { width: 5px; height: 5px; top: 4px; right: 4px; }
 }
+
+/* ==========================================================================
+   v2 · Phase 1–2
+   ========================================================================== */
+
+/* Taps never wait for a double-tap zoom (keys already use touch-action: none). */
+button, a, input, select, label, summary, [role="button"], [role="radio"] { touch-action: manipulation; }
+
+/* YouTube hint sits just under the video, never on top of the player. */
+.screen { position: relative; z-index: 3; }
+.video-hint { top: calc(100% + 8px); bottom: auto; z-index: 30; width: max-content; max-width: min(100%, 92vw); font-size: 12.5px; }
+
+/* ---------- drum loop pill (shares the metronome pill's look) ---------- */
+.drum-pop { width: 244px; }
+.drum-pats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.metro-chip[aria-checked="true"] { background: var(--pop-yellow); color: var(--pop-ink); }
+.metro-chip[aria-checked="true"]:hover { background: var(--pop-yellow); color: var(--pop-ink); }
+.drum-vol { display: flex; align-items: center; gap: 10px; color: var(--ink-3); font: 560 12px/1 var(--font-ui); }
+.drum-vol input { flex: 1; min-width: 0; accent-color: var(--pop-yellow); }
+.drum-note { color: var(--ink-3); font: 520 11.5px/1.3 var(--font-ui); }
+#drumName { white-space: nowrap; }
+/* Phones: the drums pill is just its icon (or its beat dot), so it shares the row. */
+@media (max-width: 560px) { #drumName { display: none; } }
+
+/* ---------- starter kit: one compact "use your own sound" capsule over the sound view ---------- */
+.src-bar {
+  display: none;
+  position: absolute; left: 50%; bottom: 12px; z-index: 5;
+  transform: translateX(-50%);
+  width: max-content; max-width: calc(100% - 24px);
+  align-items: center; gap: 2px;
+  padding: 4px; border-radius: 999px;
+  background: rgba(16, 16, 20, 0.88);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  box-shadow: inset 0 0 0 1px var(--line-2), 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+body.is-starter .src-bar { display: flex; }
+body.is-mic-rec .src-bar { display: none !important; }
+.player-frame { container: frame / inline-size; }
+.src-bar-label { display: none; }
+.src-bar-btns { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.src-chip {
+  display: inline-flex; align-items: center; gap: 7px; flex: none;
+  height: 34px; padding: 0 14px; border: 0; border-radius: 999px;
+  background: transparent; color: var(--ink);
+  font: 650 13px/1 var(--font-ui); white-space: nowrap; cursor: pointer;
+  transition: background 0.15s var(--ease);
+}
+.src-chip:hover { background: var(--surface-3); }
+.src-chip:focus-visible { outline: 2px solid var(--pop-yellow); outline-offset: -2px; }
+.src-chip[hidden] { display: none; }
+.src-chip .ico { width: 16px; height: 16px; flex: none; }
+.src-chip span { overflow: hidden; text-overflow: ellipsis; }
+#barUpload .ico { color: var(--pop-yellow); }
+#barRecord .ico { color: var(--pop-pink); }
+#barSong .ico { color: var(--pop-cyan); }
+.src-chip-resume { max-width: 200px; background: var(--surface-3); }
+.src-chip-resume .ico { color: var(--pop-green); }
+/* Sized by the video frame, not the window: the label only shows when it fits. */
+@container frame (max-width: 520px) {
+  .src-bar { bottom: 8px; max-width: calc(100% - 16px); }
+  .src-chip { height: 32px; padding: 0 12px; font-size: 12.5px; }
+  .src-chip-resume { max-width: 150px; flex: 0 1 auto; min-width: 0; }
+}
+@container frame (max-width: 360px) {
+  .src-chip { padding: 0 9px; gap: 5px; }
+}
+
+/* First visit on the starter kit: Q W E R glow until the first key. */
+.board.is-hinting .pad[data-pad="10"],
+.board.is-hinting .pad[data-pad="11"],
+.board.is-hinting .pad[data-pad="12"],
+.board.is-hinting .pad[data-pad="13"] {
+  outline: 2px solid var(--pop-yellow);
+  outline-offset: 2px;
+  animation: pad-hint 1.3s ease-in-out infinite;
+}
+@keyframes pad-hint {
+  0%, 100% { outline-color: rgba(255, 217, 61, 0.95); }
+  50% { outline-color: rgba(255, 217, 61, 0.2); }
+}
+.board.is-hinting ~ .keys-status { color: var(--pop-yellow); font-size: 13px; }
+@media (prefers-reduced-motion: reduce) {
+  .board.is-hinting .pad { animation: none !important; }
+}
+
+/* ---------- record row: shrink to fit instead of wrapping ----------
+   app.js (fitRecRow) raises data-fit one step at a time after a take appears,
+   only until the deck bar is no taller than it was without the take, so the
+   keys never jump. 1: Shuffle + Save keys as icons · 2: Layer as an icon ·
+   3: "Play samppl" shows just ▶ and the length · 4: Record as just its dot. */
+.deck .rec-group[data-fit] .take { flex: 0 1 auto; width: auto; min-width: 0; }
+.deck .rec-group[data-fit] #takePlay { flex: 0 1 auto; }
+.deck .rec-group[data-fit] :is(#shuffleBtn, #saveKeys) span { display: none; }
+.deck .rec-group[data-fit] :is(#shuffleBtn, #saveKeys) { flex: none; min-width: 0; width: 38px; padding: 0; justify-content: center; }
+.deck .rec-group:is([data-fit="2"], [data-fit="3"], [data-fit="4"]) #takeLayerLabel { display: none; }
+.deck .rec-group:is([data-fit="2"], [data-fit="3"], [data-fit="4"]) #takeLayer { width: 38px; padding: 0; justify-content: center; }
+.deck .rec-group:is([data-fit="3"], [data-fit="4"]) #takePlayLabel { display: none; }
+.deck .rec-group:is([data-fit="3"], [data-fit="4"]) #takePlay { padding: 0 11px; gap: 6px; }
+.deck .rec-group[data-fit="4"] #recLabel { display: none; }
+.deck .rec-group[data-fit="4"] #recBtn { flex: none; min-width: 0; width: 38px; padding: 0; justify-content: center; }
+.deck .rec-group[data-fit="4"] .rec-dot { margin: 0; }
+.deck .rec-group[data-fit="4"] .take,
+.deck .rec-group[data-fit="4"] #takePlay { flex: 1 1 auto; }
+
+/* ---------- right card: Key map | Layers tabs + the layers piano roll ---------- */
+.info-tabs {
+  display: inline-flex; gap: 2px; padding: 2px; border-radius: 9px; margin: -2px 0;  /* same 24px row as the "Key map" label */
+  background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line);
+}
+.info-tabs[hidden] { display: none; }
+.info-tab {
+  display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px;
+  border: 0; border-radius: 7px; background: transparent; color: var(--ink-3);
+  font: 600 12px/1 var(--font-ui); cursor: pointer; transition: background 0.15s var(--ease), color 0.15s var(--ease);
+}
+.info-tab:hover { color: var(--ink); }
+.info-tab[aria-selected="true"] { background: var(--surface-4); color: var(--ink); }
+.info-tab:focus-visible { outline: 2px solid var(--pop-yellow); outline-offset: 1px; }
+.tab-count {
+  min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; display: inline-grid; place-items: center;
+  background: var(--pop-pink); color: var(--pop-ink); font: 700 10.5px/1 var(--font-ui); font-feature-settings: "tnum" 1;
+}
+.timeline.has-tabs .tl-caption { display: none; }
+.timeline.show-layers .tl-reset { display: none; }
+/* Where the card can grow without moving anything (phones, where it comes
+   last; wide 16-key layouts, where it has its own column) the Layers view
+   simply replaces the key map. */
+.info.show-layers:not(.ly-overlay) .timeline > :is(.src-tabs, .tl-track, .tl-times),
+.info.show-layers:not(.ly-overlay) .editor { display: none !important; }
+/* Elsewhere the card's height sets where the keys start, so the key map keeps
+   its room (just invisible) and Layers is drawn over exactly that room. */
+.info { --ly-overlay: 0; }
+@media (min-width: 861px) { body[data-layout="36"] .info { --ly-overlay: 1; } }
+@media (min-width: 861px) and (max-width: 1020px) { body[data-layout="16"] .info { --ly-overlay: 1; } }
+.info.ly-overlay { position: relative; }
+.info.ly-overlay.show-layers .timeline > :is(.src-tabs, .tl-track, .tl-times),
+.info.ly-overlay.show-layers .editor { visibility: hidden; pointer-events: none; }
+.info.ly-overlay .layers { position: absolute; left: 18px; right: 18px; top: var(--ly-top, 64px); bottom: 14px; z-index: 2; }
+.info.ly-overlay .ly-body { height: 100%; }
+.info.ly-overlay .ly-roll { flex: 1; max-height: none; }
+
+.layers { display: flex; flex-direction: column; min-height: 0; }
+.layers[hidden] { display: none; }
+.ly-body { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+
+.ly-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.ly-chip {
+  display: inline-flex; align-items: center; height: 28px; padding-right: 2px; border-radius: 999px;
+  background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.ly-pick {
+  display: inline-flex; align-items: center; gap: 6px; height: 100%; padding: 0 6px 0 10px;
+  border: 0; border-radius: 999px; background: transparent; color: var(--ink);
+  font: 600 12px/1 var(--font-ui); cursor: pointer;
+}
+.ly-pick:hover .ly-name { text-decoration: underline; text-underline-offset: 2px; }
+.ly-dot { width: 9px; height: 9px; border-radius: 3px; background: var(--c); flex: none; }
+.ly-n { color: var(--ink-3); font-weight: 560; font-feature-settings: "tnum" 1; }
+.ly-ico {
+  display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0;
+  border: 0; border-radius: 999px; background: transparent; color: var(--ink-3); cursor: pointer;
+}
+.ly-ico .ico { width: 15px; height: 15px; }
+.ly-ico:hover { background: var(--surface-4); color: var(--ink); }
+.ly-del:hover { color: var(--pop-pink); }
+.ly-ico:focus-visible, .ly-pick:focus-visible { outline: 2px solid var(--pop-yellow); outline-offset: -2px; }
+.ly-chip.is-muted .ly-name, .ly-chip.is-muted .ly-n { color: var(--ink-3); text-decoration: line-through; }
+.ly-chip.is-muted .ly-dot { opacity: 0.35; }
+.ly-chip.is-live { box-shadow: inset 0 0 0 1px var(--c); }
+.ly-chip.is-live .ly-dot { animation: ly-live 1s ease-in-out infinite; }
+.ly-chip.is-live .ly-n { color: var(--pop-pink); }
+@keyframes ly-live { 50% { opacity: 0.3; } }
+
+.ly-roll {
+  position: relative; display: grid; grid-template-columns: var(--label-w, 26px) minmax(0, 1fr);
+  align-items: start; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+  max-height: 240px; min-height: 60px; border-radius: 10px;
+  background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line);
+}
+.ly-roll:focus { outline: none; }
+.ly-roll:focus-visible { box-shadow: inset 0 0 0 2px var(--pop-yellow); }
+.roll-keys { display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+.roll-key {
+  height: var(--row); display: grid; place-items: center;
+  color: var(--ink-3); font: 650 10.5px/1 var(--font-ui);
+}
+.roll-grid {
+  position: relative; min-height: 100%; touch-action: pan-y; user-select: none; -webkit-user-select: none;
+  background: repeating-linear-gradient(to bottom, transparent 0 var(--row), rgba(255, 255, 255, 0.025) var(--row) calc(var(--row) * 2));
+}
+.roll-lines, .roll-hits { position: absolute; inset: 0; }
+.roll-lines i { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255, 255, 255, 0.05); }
+.roll-lines i.is-bar { background: rgba(255, 255, 255, 0.14); }
+.roll-hit {
+  position: absolute; height: calc(var(--row) - 4px); min-width: 4px; border-radius: 4px;
+  background: var(--c); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.28); cursor: grab;
+}
+.roll-hit:active { cursor: grabbing; }
+.roll-hit.is-sel { box-shadow: 0 0 0 2px #fff, inset 0 0 0 1px rgba(0, 0, 0, 0.3); z-index: 2; }
+.roll-hit.is-muted { opacity: 0.28; }
+.roll-edge { position: absolute; top: 0; right: -2px; bottom: 0; width: 8px; cursor: ew-resize; }
+@media (pointer: coarse) { .roll-edge { width: 14px; right: -5px; } }
+.roll-box { position: absolute; z-index: 3; border: 1px dashed rgba(255, 255, 255, 0.6); background: rgba(255, 255, 255, 0.06); border-radius: 3px; pointer-events: none; }
+.roll-box[hidden], .roll-head[hidden] { display: none; }
+.roll-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; z-index: 4; pointer-events: none; }
+
+.ly-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
+.ly-hint { color: var(--ink-3); font: 520 11.5px/1.3 var(--font-ui); }
+.ly-delete { flex: none; }
+.ly-delete[hidden] { display: none; }
+.ly-roll { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+.ly-roll::-webkit-scrollbar { width: 6px; }
+.ly-roll::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 3px; }
+.ly-roll::-webkit-scrollbar-track { background: transparent; }
+
+/* ---------- starter kit keycaps: what each key plays, colour per part ---------- */
+.pad-name {
+  display: none; position: absolute; left: 11px; right: 6px; bottom: 9px;
+  color: var(--c); font: 650 11px/1.1 var(--font-ui); letter-spacing: 0.01em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left;
+  pointer-events: none; transition: color 0.14s var(--ease);
+}
+.pad.has-name .pad-name { display: block; }
+.pad.has-name .pad-pos { display: none; }
+.pad.is-on .pad-name { color: var(--pop-ink); }
+body[data-layout="16"] .pad-name { left: 15px; bottom: 14px; font-size: 13px; }
+.board.is-charging .pad-name, .pad.is-warming .pad-name { opacity: 0; }
+@media (max-width: 560px) {
+  body[data-layout="36"] .pad-name { display: none !important; }
+  body[data-layout="36"] .pad.has-name .pad-pos { display: block; }
+}
+
+/* ---------- beginner first: advanced deck controls behind "More" ---------- */
+body.is-simple .opt-adv,
+body.is-simple .adv { display: none !important; }
+.more-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 11px;
+  border: 0; border-radius: 10px; background: transparent; color: var(--ink-3);
+  box-shadow: inset 0 0 0 1px var(--line); font: 600 12.5px/1 var(--font-ui); cursor: pointer;
+  transition: color 0.15s var(--ease), background 0.15s var(--ease);
+}
+.more-btn .ico { width: 15px; height: 15px; }
+.more-btn:hover { color: var(--ink); background: var(--surface-2); }
+.more-btn[aria-expanded="true"] { color: var(--ink); background: var(--surface-2); }
+.more-btn:focus-visible { outline: 2px solid var(--pop-yellow); outline-offset: 1px; }
+@media (max-width: 560px) {
+  .more-btn { height: 30px; padding: 0 8px; border-radius: 10px; }
+  .more-btn span { display: none; }
+}
+
+/* ---------- Share menu (link · video · MIDI) ---------- */
+.share-menu { width: 292px; }
+.share-item { flex-direction: row; align-items: center; gap: 12px; }
+.share-item > .ico { width: 20px; height: 20px; flex: none; color: var(--pop-pink); }
+#shareVideoItem > .ico { color: var(--pop-cyan); }
+#shareMidiItem > .ico { color: var(--pop-yellow); }
+.share-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.share-txt > span { color: var(--ink); font-weight: 580; }
+.share-txt small { color: var(--ink-3); font-size: 12.5px; font-weight: 420; line-height: 1.3; }
+.share-item:focus-visible { outline: 2px solid var(--pop-yellow); outline-offset: -2px; }
+
+/* ---------- Story Mode overlay ---------- */
+.story {
+  position: fixed; inset: 0; z-index: 140; display: flex; align-items: center; justify-content: center; gap: 28px;
+  padding: 20px; background: rgba(6, 6, 9, 0.94);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+}
+.story[hidden] { display: none; }
+body.story-open { overflow: hidden; }
+.story-stage-wrap { height: min(88vh, 900px); aspect-ratio: 9 / 16; max-width: calc(100vw - 40px); display: flex; }
+.story-stage {
+  width: 100%; height: 100%; border-radius: 22px; background: #0B0B0F;
+  box-shadow: 0 0 0 1px var(--line-2), 0 30px 80px rgba(0, 0, 0, 0.6); touch-action: none; cursor: pointer;
+}
+.story-side { display: flex; flex-direction: column; gap: 12px; width: 240px; }
+.story-title { font-family: var(--font-display); font-variation-settings: "wght" 660, "ROND" 20, "opsz" 32; font-size: 24px; letter-spacing: -0.02em; }
+.story-help { margin: 0; color: var(--ink-3); font-size: 13.5px; line-height: 1.45; }
+.story-rec { justify-content: center; gap: 8px; }
+.story-rec .rec-dot { width: 9px; height: 9px; border-radius: 50%; background: #FF3B5C; }
+.story-rec.is-rec .rec-dot { animation: ly-live 0.9s ease-in-out infinite; }
+.story-done { display: flex; gap: 8px; }
+.story-done[hidden] { display: none; }
+.story-done .btn { flex: 1; justify-content: center; }
+.story-close { justify-content: center; }
+@media (max-width: 760px) {
+  .story { flex-direction: column; gap: 12px; padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); }
+  .story-stage-wrap { height: auto; width: min(100%, calc((100vh - 190px) * 9 / 16)); flex: none; }
+  .story-side { width: min(100%, 420px); gap: 8px; }
+  .story-title { display: none; }
+  .story-help { text-align: center; font-size: 12.5px; }
+}
+
+/* "Your turn" after a shared samppl plays: the button to press next pulses. */
+.is-nudge { animation: nudge-ring 1.4s ease-out infinite; }
+@keyframes nudge-ring {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--pop-pink) 70%, transparent); }
+  100% { box-shadow: 0 0 0 10px transparent; }
+}
+@media (prefers-reduced-motion: reduce) { .is-nudge { animation: none; box-shadow: 0 0 0 2px var(--pop-pink); } }
+
+/* ---------- Daily Samppl button (topbar) ---------- */
+.daily-btn { position: relative; gap: 6px; }
+.daily-btn > .ico { color: var(--pop-yellow); }
+.daily-num { color: var(--ink-3); font-feature-settings: "tnum" 1; font-weight: 560; }
+.daily-num:empty { display: none; }
+.daily-dot {
+  position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--pop-pink); box-shadow: 0 0 0 2px var(--bg, #0B0B0F);
+}
+.daily-dot[hidden], .daily-btn[hidden] { display: none; }
+@media (max-width: 860px) {
+  .daily-btn .daily-label { display: none; }
+}

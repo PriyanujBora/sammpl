@@ -1,5 +1,9 @@
 // Minifies CSS/JS into public/v/<name>.<hash>.<ext> (immutable 1-year cache)
 // and writes worker/assets.js so the Worker rewrites HTML asset URLs.
+// Lazy modules (public/mods/*.js, loaded with import() only when a feature
+// needs them) are built first; app.js names them as '/mods/<name>.js' string
+// literals, which are swapped for their hashed /v/ paths before app.js is
+// minified, so the built app.js points at the built modules.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -8,14 +12,23 @@ import { transform } from 'esbuild';
 const PUBLIC_DIR = path.resolve('public');
 const OUT_DIR = path.join(PUBLIC_DIR, 'v');
 const MANIFEST = path.resolve('worker/assets.js');
-const FILES = ['style.css', 'app.js', 'landing.css', 'landing.js'];
+const MODS_DIR = path.join(PUBLIC_DIR, 'mods');
+const MODS = fs.existsSync(MODS_DIR) ? fs.readdirSync(MODS_DIR).filter((f) => f.endsWith('.js')).sort().map((f) => 'mods/' + f) : [];
+const FILES = [...MODS, 'style.css', 'app.js', 'landing.css', 'landing.js'];
 
 fs.mkdirSync(OUT_DIR, { recursive: true });
 const keep = new Set();
 const map = {};
 for (const file of FILES) {
   const srcPath = path.join(PUBLIC_DIR, file);
-  const src = fs.readFileSync(srcPath, 'utf8');
+  let src = fs.readFileSync(srcPath, 'utf8');
+  if (file === 'app.js') {
+    src = src.replace(/(['"])\/mods\/([a-z0-9-]+\.js)\1/g, (m, q, name) => {
+      const built = map['/mods/' + name];
+      if (!built) throw new Error('app.js names /mods/' + name + ' but there is no such module');
+      return q + built + q;
+    });
+  }
   const ext = path.extname(file);
   const base = path.basename(file, ext);
   const loader = ext === '.css' ? 'css' : 'js';
@@ -28,7 +41,7 @@ for (const file of FILES) {
   map['/' + file] = '/v/' + outName;
   const rawKB = (Buffer.byteLength(src) / 1024).toFixed(1);
   const minKB = (Buffer.byteLength(res.code) / 1024).toFixed(1);
-  console.log(`built ${file.padEnd(12)} ${rawKB.padStart(6)} KB -> ${minKB.padStart(6)} KB  (${outName})`);
+  console.log(`built ${file.padEnd(17)} ${rawKB.padStart(6)} KB -> ${minKB.padStart(6)} KB  (${outName})`);
 }
 for (const f of fs.readdirSync(OUT_DIR)) {
   if (!keep.has(f)) fs.unlinkSync(path.join(OUT_DIR, f));

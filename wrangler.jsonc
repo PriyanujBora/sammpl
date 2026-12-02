@@ -26,6 +26,13 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Shared sounds' audio (clips/<id>.wav). D1 keeps each clip's details; old
+  // clips whose audio is still in D1 are served from there and copied over.
+  // `wrangler dev` uses a local stand-in; the real bucket must exist before a
+  // deploy: npx wrangler r2 bucket create samppl-clips
+  "r2_buckets": [
+    { "binding": "CLIPS", "bucket_name": "samppl-clips" }
+  ],
   // samppl.space = landing page, app.samppl.space = the app,
   // www.samppl.space -> samppl.space. HTTPS certificates are automatic.
   // Keep the old address alive so old links redirect to app.samppl.space.
