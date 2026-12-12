@@ -79,7 +79,10 @@
   //   ?hot=0|1                 force the muted "hot" voice pool off/on
   //   ?park=on|off             keep hidden players inside the viewport (behind the page)
   const OPT_SPREAD = /^(airy|wide|tight)$/.test(QS.get('spread') || '') ? QS.get('spread') : null;
-  const OPT_VOICES = /^[2-5]$/.test(QS.get('voices') || '') ? Number(QS.get('voices')) : 0;
+  const OPT_VOICES = /^[1-5]$/.test(QS.get('voices') || '') ? Number(QS.get('voices')) : 0;
+  // Server safety switch (Worker env YT_VOICES): a hard cap on YouTube players.
+  // "1" means no hidden players at all, every key plays on the visible one.
+  const VOICE_CAP = Number(document.documentElement.getAttribute('data-yt-voices')) || 0;
   // (Tried and dropped: silencing hot voices with volume 0 instead of mute made
   // every tap on Android 2-4x slower, likely several unmuted videos fighting.)
   const OPT_HOT = QS.get('hot') === '1' ? true : (QS.get('hot') === '0' ? false : null);
@@ -88,7 +91,8 @@
   // Real-phone tests (Android, Nov 2026): taps on the big visible player took
   // ~800-1000 ms vs ~50-300 ms on the small hidden ones, so Android phones play
   // keys only on the hidden players. ?v0=1 brings the old behaviour back.
-  const OPT_NOV0 = QS.get('v0') === '0' || (IS_TOUCH && !IS_IOS && QS.get('v0') !== '1');
+  const OPT_NOV0 = OPT_VOICES !== 1 && VOICE_CAP !== 1 &&
+    (QS.get('v0') === '0' || (IS_TOUCH && !IS_IOS && QS.get('v0') !== '1'));
   // Keep just-used hidden voices playing muted for a few seconds after a live
   // hit so rapid tapping is seek + unmute (~20ms) instead of paused play-start
   // (~280ms). Disabled on iOS WebKit (scripted unmute restrictions).
@@ -116,10 +120,8 @@
   // so rapid double-taps and two-thumb chords in both halves of the 16-pad grid
   // hit warm RAM buffers; iOS and slow connections stay at 3 voices.
   function voiceBudget() {
-    if (OPT_VOICES) return OPT_VOICES;
-    if (IS_IOS || isSlowMode()) return 3;
-    if (IS_TOUCH) return 4;
-    return CONFIG.VOICES;
+    let n = OPT_VOICES ? OPT_VOICES : (IS_IOS || isSlowMode()) ? 3 : IS_TOUCH ? 4 : CONFIG.VOICES;
+    return VOICE_CAP ? Math.min(n, VOICE_CAP) : n;
   }
 
   /* ---------------------------------------------------------------------
@@ -135,7 +137,10 @@
     origTimes: new Array(36).fill(0), // where each key started (for Reset)
     padSrc: new Array(36).fill(0),    // 0 = main source, k = extras[k-1]
     selected: 0,
-    take: null          // { events: [{i, t, d}], ms }
+    take: null,         // { events: [{i, t, d}], ms }
+    keyFx: null,        // per key { st, rev, len } on your own sounds (Tape, Reverse, Trim)
+    fx: { c: 0, e: '', s: 0 },   // Shape on your own sounds: Colour, Era, Space
+    kfFor: null         // the sound keyFx belongs to (a new sound starts clean)
   };
 
   const slots = [];
@@ -175,7 +180,13 @@
   let shareBy = null;        // username of whoever shared the link, if signed in
   let autoPlayTake = false;
   let remixPending = false;  // a shared samppl: once it has played, invite them to play over it
-  let shareFlips = 0;        // how many samppls have been shared from this sound (from the Worker)
+  let shareFlips = 0;
+  // Remix lineage of the shared samppl this page opened on, and of yours.
+  let shareLine = { sid: null, parent: null, remixes: 0, gen: 1, noRemix: false };
+  const NOREMIX_KEY = 'samppl_noremix_v1';
+  let remix = { of: null, vid: null };   // the share your samppl was made from (and its sound)
+  function remixAllowed() { try { return localStorage.getItem(NOREMIX_KEY) !== '1'; } catch (err) { return true; } }
+  function ordinal(n) { let s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }        // how many samppls have been shared from this sound (from the Worker)
   let rr = 0;
   let pollTimer = null;
   let loadToken = 0;
@@ -406,6 +417,7 @@
     if (kind !== 'au') setStarterMode(false);
     if (kind !== 'yt') setVideoHint('');
     document.body.setAttribute('data-source', kind);
+    dockMap(kind === 'au');
     slots.forEach(function (s, i) {
       let p = pools[kind][i] || null;
       s.player = p;
@@ -897,7 +909,6 @@
     let holding = now() < videoHoldUntil;
     if (!holding) {
       setKeysStatus(loadingKeys ? 'Getting your keys ready · ' + readyCount + ' / ' + list.length : '');
-      if (activeKind === 'yt' && loadingKeys) setVideoHint(VIDEO_LOADING_HINT + ' · ' + readyCount + ' / ' + list.length);
     }
     if (warmupRun.active && readyCount >= list.length && warmupRun.inFlight === 0 && !warmupRun.queue.length) {
       warmupRun.active = false;
@@ -1787,14 +1798,15 @@
     if (!metro.snap || !clockOn() || !metro.ctx || !metro.lastClick || replay.on) return null;
     let sub = (60 / metro.bpm) * (4 / metro.snap);
     let tNow = metro.ctx.currentTime;
-    let k = Math.round((tNow - metro.lastClick) / sub);
-    let gridMs = now() + (metro.lastClick + k * sub - tNow) * 1000;
+    let g = swungGridAt(metro.lastClick, tNow, sub, metro.snap);
+    g = tNow + (g - tNow) * metro.snapStr / 100;   // strength: pull part way to the grid
+    let gridMs = now() + (g - tNow) * 1000;
     return { at: gridMs, ahead: gridMs - now() };
   }
 
   function livePress(padIndex) {
     onFirstPlay();
-    let held = state.length === 0;
+    let held = state.length === 0 && !keyOwnsLen(padIndex);
     let snap = snapTarget();
     if (!snap) return press(padIndex, { source: 'live', held: held });
     if (activeKind === 'au' || extraOf(padIndex)) {
@@ -1818,7 +1830,7 @@
   }
 
   function liveRelease(padIndex) {
-    if (state.length !== 0) return;
+    if (state.length !== 0 || keyOwnsLen(padIndex)) return;
     let p = snapPending[padIndex];
     if (p) { p.released = true; p.upAt = now(); return; }
     release(padIndex);
@@ -1857,7 +1869,9 @@
     let previousPad = slot.activePad;
     let wasPlaying = !!slot.playing;
     let time = state.times[padIndex];
+    let ownLen = kfx(padIndex) && kfx(padIndex).len;
     let timedMs = opts.dur ? Math.max(source === 'replay' ? 30 : CONFIG.MIN_SOUND_MS, opts.dur)
+      : ownLen ? Math.max(CONFIG.MIN_SOUND_MS, Math.round(ownLen * 1000))
       : (opts.held ? null : Math.round((state.length || 0.5) * 1000));
 
     // Anti-livelock: NEVER call seekTo() on a voice while it is still mid-seek
@@ -1972,7 +1986,7 @@
       toast('Tap any key once to turn the sound on', 'warn');
     }, 2600);
 
-    if (source === 'live' && rec.status !== 'idle') recordPress(slot, padIndex);
+    if (source === 'live') recordPress(slot, padIndex);
 
     refreshGlow(padIndex);
     if (previousPad !== null && previousPad !== padIndex) refreshGlow(previousPad);
@@ -2058,7 +2072,7 @@
       slot.fallbackTimer = setTimeout(function () { stopSlot(index); }, slot.timedMs + 3500);
     }
     armSoundingPoll(slot, q.pad, q.time, pSeq, false, true);
-    if (rec.status !== 'idle') recordPress(slot, q.pad);
+    recordPress(slot, q.pad);
     refreshGlow(q.pad);
     if (prevPad !== null && prevPad !== q.pad) refreshGlow(prevPad);
   }
@@ -2082,9 +2096,9 @@
     if (slot.source === 'live') chokeEarlier(slot);
     if (slot.source === 'replay') learnLatency(slot, now() - slot.pressedAt);
     // The beat records when sound was actually heard, not when the key went down.
-    if (slot.recEvent && slot.recEvent.t === null && rec.status === 'rec') {
+    if (slot.recEvent && slot.recEvent.t === null && (rec.status === 'rec' || slot.recEvent.wall)) {
       // A snapped hit is stored on its beat, so the recording comes out tight.
-      slot.recEvent.t = Math.max(0, Math.round((slot.snapAt || now()) - rec.start));
+      slot.recEvent.t = Math.max(0, Math.round((slot.snapAt || now()) - (slot.recEvent.wall ? 0 : rec.start)));
     }
     if (slot.source === 'live' && elapsedStart > 0 && elapsedStart < 1500) {
       liveLatMs = liveLatMs ? liveLatMs * 0.8 + elapsedStart * 0.2 : elapsedStart;
@@ -2225,6 +2239,7 @@
     stopReplay(true);
     audioStopAll();
     Object.keys(snapPending).forEach(function (k) { clearTimeout(snapPending[k].timer); delete snapPending[k]; });
+    Object.keys(rolls).forEach(function (k) { stopRoll(Number(k)); });
     stopWarmCycle();
     Object.keys(downKeys).forEach(function (k) { delete downKeys[k]; setDown(Number(k), false); });
     slots.forEach(function (slot) {
@@ -2254,7 +2269,7 @@
      Ids: au:L…  = a sound that lives on this device (IndexedDB)
           au:<hex> = a sound uploaded for a share link (/api/clip/<hex>)
   --------------------------------------------------------------------- */
-  const AU_MAX_REC_S = 30;
+  const AU_MAX_REC_S = 60;
   const AU_MAX_FILE_MB = 80;
   const AU_MAX_FILE_S = 10 * 60;
   const AU_SHARE_SR = 22050;
@@ -2280,7 +2295,6 @@
     used: [],           // candidate times already dealt (Shuffle avoids repeats)
     shuffleN: 0,
     loadTok: 0,
-    waveImg: null,      // pre-rendered waveform for the screen
     mic: null           // the recording in progress
   };
 
@@ -2309,7 +2323,7 @@
 
   /* Lazy modules: loaded with import() the first time a feature needs them.
      The build swaps these '/mods/<name>.js' strings for hashed /v/ files. */
-  const MODS = { groove: '/mods/groove.js', starter: '/mods/starter.js', layers: '/mods/layers.js', midi: '/mods/midi.js', story: '/mods/story.js', daily: '/mods/daily.js' };
+  const MODS = { groove: '/mods/groove.js', starter: '/mods/starter.js', layers: '/mods/layers.js', midi: '/mods/midi.js', story: '/mods/story.js', daily: '/mods/daily.js', song: '/mods/song.js', fx: '/mods/fx.js', export: '/mods/export.js', midiout: '/mods/midiout.js', split: '/mods/split.js', wrapped: '/mods/wrapped.js', link: '/mods/link.js' };
   const modCache = {};
   function loadMod(name) {
     if (!modCache[name]) {
@@ -2322,6 +2336,99 @@
   // recording session only while the mic is open.
   function setAudioSession(type) {
     try { if (navigator.audioSession && navigator.audioSession.type !== type) navigator.audioSession.type = type; } catch (err) { /* ignore */ }
+  }
+
+  /* ---------- Shape: Colour, Era and Space on your own sounds (mods/fx.js) ----------
+     One setting for the whole build, saved with it and sent in share links (fx).
+     The chain is only built once something is turned on. */
+  const shape = { mod: null, chain: null, popOpen: false, loading: null };
+  function shapeFlat(fx) { return !fx || (!fx.c && !fx.e && !fx.s); }
+  function shapeLoad() {
+    if (shape.mod) return Promise.resolve(shape.mod);
+    if (!shape.loading) shape.loading = loadMod('fx').then(function (m) { shape.mod = m; return m; }, function (err) { shape.loading = null; throw err; });
+    return shape.loading;
+  }
+  function shapeApply() {
+    if (!au.ctx || !au.keysIn || !au.out) return;
+    if (shapeFlat(state.fx) && !shape.chain) return;
+    if (!shape.mod) { shapeLoad().then(shapeApply, function () { /* stays dry */ }); return; }
+    if (!shape.chain) {
+      try { au.keysIn.disconnect(); } catch (err) { /* ignore */ }
+      shape.chain = shape.mod.buildChain(au.ctx, au.keysIn, au.out);
+    }
+    shape.chain.set(state.fx);
+  }
+  function setShape(fx, quiet) {
+    state.fx = { c: clamp(Math.round(Number(fx.c) || 0), -100, 100), e: ['', 'sp', 'mpc', 'sk', 'vinyl'].indexOf(fx.e) > 0 ? fx.e : '', s: clamp(Math.round(Number(fx.s) || 0), 0, 100) };
+    shapeApply();
+    renderShape();
+    if (!quiet) saveSoon();
+  }
+  function shapeCode(fx) {
+    if (shapeFlat(fx)) return '';
+    return 'c' + fx.c + '.e' + (fx.e || '-') + '.s' + fx.s;
+  }
+  function parseShape(code) {
+    let m = /^c(-?\d{1,3})\.e([a-z-]{1,5})\.s(\d{1,3})$/.exec(String(code || ''));
+    if (!m) return { c: 0, e: '', s: 0 };
+    let e = m[2] === '-' ? '' : m[2];
+    return { c: clamp(Number(m[1]), -100, 100), e: ['sp', 'mpc', 'sk', 'vinyl'].indexOf(e) !== -1 ? e : '', s: clamp(Number(m[3]), 0, 100) };
+  }
+  const ERA_NAMES = { '': 'Clean', sp: 'SP-1200', mpc: 'MPC60', sk: 'SK-1', vinyl: 'Vinyl' };
+  function renderShape() {
+    if (!dom.shapePill) return;
+    let fx = state.fx || { c: 0, e: '', s: 0 };
+    let on = !shapeFlat(fx);
+    dom.shapePill.classList.toggle('is-on', on);
+    let bits = [];
+    if (fx.e) bits.push(ERA_NAMES[fx.e]);
+    if (fx.c) bits.push(fx.c < 0 ? 'Dark' : 'Thin');
+    if (fx.s) bits.push('Space');
+    if (dom.shapeName) dom.shapeName.textContent = on ? bits.slice(0, 2).join(' · ') : 'Shape';
+    if (dom.shapeColour && document.activeElement !== dom.shapeColour) dom.shapeColour.value = String(fx.c);
+    if (dom.shapeSpace && document.activeElement !== dom.shapeSpace) dom.shapeSpace.value = String(fx.s);
+    if (dom.shapeEras) Array.prototype.forEach.call(dom.shapeEras.querySelectorAll('[data-era]'), function (b) {
+      b.setAttribute('aria-checked', b.dataset.era === fx.e ? 'true' : 'false');
+    });
+    if (dom.shapeNote) dom.shapeNote.textContent = activeKind === 'au' || extras.length
+      ? 'On your own sounds · saved with the samppl'
+      : 'Works on your own sounds (Record, Upload, the starter kit). Songs play exactly as YouTube and SoundCloud send them.';
+    if (dom.shapeReset) dom.shapeReset.hidden = !on;
+  }
+  function openShapePop() {
+    if (!dom.shapePop) return;
+    if (metro.popOpen) closeMetroPop();
+    if (groove.popOpen) closeDrumPop();
+    shape.popOpen = true;
+    dom.shapePop.hidden = false;
+    placePop(dom.shapePop, dom.shapeWrap);
+    dom.shapeOpen.setAttribute('aria-expanded', 'true');
+    renderShape();
+    shapeLoad().catch(function () { /* applied when it arrives */ });
+  }
+  function closeShapePop() {
+    if (!dom.shapePop) return;
+    shape.popOpen = false;
+    dom.shapePop.hidden = true;
+    dom.shapeOpen.setAttribute('aria-expanded', 'false');
+  }
+  function bindShapeEvents() {
+    if (!dom.shapeOpen) return;
+    dom.shapeOpen.addEventListener('click', function () { if (shape.popOpen) closeShapePop(); else openShapePop(); });
+    dom.shapeColour.addEventListener('input', function () {
+      let v = Number(dom.shapeColour.value);
+      if (Math.abs(v) < 6) v = 0;                  // a soft detent at the middle
+      setShape(Object.assign({}, state.fx, { c: v }));
+    });
+    dom.shapeColour.addEventListener('dblclick', function () { setShape(Object.assign({}, state.fx, { c: 0 })); });
+    dom.shapeSpace.addEventListener('input', function () { setShape(Object.assign({}, state.fx, { s: Number(dom.shapeSpace.value) })); });
+    dom.shapeEras.addEventListener('click', function (e) {
+      let b = e.target.closest ? e.target.closest('[data-era]') : null;
+      if (!b) return;
+      setShape(Object.assign({}, state.fx, { e: b.dataset.era }));
+    });
+    dom.shapeReset.addEventListener('click', function () { setShape({ c: 0, e: '', s: 0 }); });
+    renderShape();
   }
 
   function audioCtx() {
@@ -2349,9 +2456,104 @@
       comp.connect(au.ctx.destination);
       au.out = master;
       au.comp = comp;          // Story Mode's video recording taps the mix here (keys + drums, no metronome)
+      // Keys of your own sounds pass through Shape (Colour / Era / Space) on the way in.
+      au.keysIn = au.ctx.createGain();
+      au.keysIn.connect(master);
+      if (shape.mod) shapeApply();
     }
     if (au.ctx.state === 'suspended') { try { au.ctx.resume(); } catch (err) { /* ignore */ } }
     return au.ctx;
+  }
+
+  /* ---------- Tape, Reverse, Trim: per key, your own sounds only ----------
+     Songs stream through YouTube's and SoundCloud's players, which may only
+     be played and timed, never reshaped, so these work on sounds that live
+     in the page (mic, uploads, the starter kit). Tape moves pitch and speed
+     together, like a varispeed sampler or a 45 played at 33. Reverse plays
+     the key's chop backwards so it ends on its start. Trim sets where the
+     chop stops. Stretch makes the chop longer or shorter at the same pitch
+     (scroll on it in the key map). Saved with the sound and carried in
+     share links (kf). */
+  const KF_MAX_ST = 12;
+  const KF_ITEM_RE = /^(-?\d{1,2})?(r)?(p)?(?:e([0-9a-z]{1,3}))?(?:x([0-9a-z]{1,3}))?$/;
+  const SX_MIN = 0.5, SX_MAX = 4;
+  function kfOwnKey(i) { return activeKind === 'au' || !!extraOf(i); }
+  function kfReset() { state.keyFx = new Array(36).fill(null); state.kfFor = state.videoId; }
+  function kfx(i) { return state.keyFx && state.kfFor === state.videoId ? state.keyFx[i] || null : null; }
+  function kfRate(i) { let f = kfx(i); return f && f.st ? Math.pow(2, f.st / 12) : 1; }
+  function kfSet(i, patch) {
+    if (!state.keyFx || state.kfFor !== state.videoId) kfReset();
+    let cur = Object.assign({ st: 0, rev: false, len: 0, sx: 0 }, state.keyFx[i] || {}, patch);
+    cur.st = clamp(Math.round(cur.st || 0), -KF_MAX_ST, KF_MAX_ST);
+    cur.rev = !!cur.rev;
+    cur.ring = !!cur.ring;
+    cur.len = cur.len > 0 ? round(clamp(cur.len, 0.03, 9.99), 2) : 0;
+    cur.sx = cur.sx > 0 ? round(clamp(cur.sx, SX_MIN, SX_MAX), 2) : 0;
+    if (Math.abs(cur.sx - 1) < 0.005) cur.sx = 0;
+    state.keyFx[i] = (cur.st || cur.rev || cur.ring || cur.len || cur.sx) ? cur : null;
+    return state.keyFx[i];
+  }
+  // "4r,,-5pe1o,…": semitones, r = reversed, p = rings on (not cut by the next hit), e = trim length in centiseconds (base 36), x = stretch in percent (base 36).
+  function kfEncode() {
+    if (!state.keyFx || state.kfFor !== state.videoId) return null;
+    let any = false;
+    let parts = state.keyFx.map(function (f) {
+      if (!f) return '';
+      any = true;
+      return (f.st ? String(f.st) : '') + (f.rev ? 'r' : '') + (f.ring ? 'p' : '') + (f.len ? 'e' + Math.round(f.len * 100).toString(36) : '') + (f.sx ? 'x' + Math.round(f.sx * 100).toString(36) : '');
+    });
+    return any ? parts.join(',') : null;
+  }
+  function kfDecode(s) {
+    if (typeof s !== 'string' || s.length > 600) return null;
+    let parts = s.split(',');
+    if (parts.length !== 36) return null;
+    let any = false;
+    let out = parts.map(function (p) {
+      let m = KF_ITEM_RE.exec(p);
+      if (!p || !m) return null;
+      let f = { st: m[1] ? clamp(parseInt(m[1], 10), -KF_MAX_ST, KF_MAX_ST) : 0, rev: !!m[2], ring: !!m[3], len: m[4] ? clamp(parseInt(m[4], 36) / 100, 0, 9.99) : 0, sx: m[5] ? clamp(parseInt(m[5], 36) / 100, SX_MIN, SX_MAX) : 0 };
+      if (Math.abs(f.sx - 1) < 0.005) f.sx = 0;
+      if (!f.st && !f.rev && !f.ring && !f.len && !f.sx) return null;
+      any = true;
+      return f;
+    });
+    return any ? out : null;
+  }
+  // A reversed copy of a sound, made once and kept while the sound is alive.
+  const revCache = new WeakMap();
+  function reversedOf(buffer) {
+    let r = revCache.get(buffer);
+    if (r) return r;
+    r = au.ctx.createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
+    for (let c = 0; c < buffer.numberOfChannels; c++) {
+      let src = buffer.getChannelData(c);
+      let dst = r.getChannelData(c);
+      for (let k = 0, n = src.length; k < n; k++) dst[k] = src[n - 1 - k];
+    }
+    revCache.set(buffer, r);
+    return r;
+  }
+  // Where in its sound a key's chop runs out: the key's trim, else the next
+  // key of the same sound, at most 2 s (what Reverse plays backwards).
+  function kfChopLen(i) {
+    let f = kfx(i);
+    if (f && f.len) return f.len;
+    let ex = extraOf(i);
+    let t0 = keyTime(i);
+    let dur = ex ? ex.buffer.duration : state.duration;
+    let next = dur;
+    for (let k = 0; k < 36; k++) {
+      if (k === i || (state.padSrc[k] || 0) !== (state.padSrc[i] || 0)) continue;
+      let t = keyTime(k);
+      if (t > t0 + 0.04 && t < next) next = t;
+    }
+    return round(clamp(next - t0, 0.08, 2), 2);
+  }
+  // Where a sounding voice is in its sound right now (for playheads and the waveform).
+  function voicePos(v, at) {
+    let el = Math.max(0, at - v.startAt) * (v.rate || 1) / (v.sx || 1);
+    return v.rev ? Math.max(v.offset, v.offset + v.chop - el) : v.offset + el;
   }
 
   /* ---------- playback ---------- */
@@ -2369,45 +2571,52 @@
 
   function audioPress(padIndex, opts) {
     let ctx = audioCtx();
-    let ex = extraOf(padIndex);            // an extra key plays its own sound from its own time
-    let buffer = ex ? ex.buffer : au.buffer;
-    if (!ctx || !buffer) return -1;
+    // An extra key plays its own sound from its own time; Tape, Reverse, Trim and ring come with the key.
+    let spec = ctx ? keyVoiceSpec(padIndex) : null;
+    if (!ctx || !spec) return -1;
     if (!au.delayNoted && (opts.source || 'live') === 'live') setTimeout(checkOutputDelay, 400);
     let source = opts.source || 'live';
-    let dur = buffer.duration;
-    let offset = clamp((ex ? ex.times[padIndex] : state.times[padIndex]) || 0, 0, Math.max(0, dur - 0.02));
+    let offset = spec.offset;
     let when = opts.atCtx && opts.atCtx > ctx.currentTime ? opts.atCtx : ctx.currentTime;
     // Same key again cuts its last sound; a new live hit cuts earlier live
     // sounds whose key is already up (no pile-ups, same rule as songs).
+    // A key set to ring (like a pad set to poly) is cut by nothing, not even itself.
+    let ring = spec.ring;
     au.voices.slice().forEach(function (v) {
-      if (v.done) return;
+      if (v.done || v.ring) return;
       if (v.pad === padIndex && v.startAt <= when) audioStopVoice(v, when, true);
       else if (source === 'live' && v.source === 'live' && !v.held && v.startAt <= when) audioStopVoice(v, when, true);
     });
+    let rate = spec.rate;
+    let chop = spec.chop;
+    let playBuf = spec.playBuf;
+    let playOff = spec.playOff;
     let src = ctx.createBufferSource();
-    src.buffer = buffer;
+    src.buffer = playBuf;
+    if (rate !== 1) src.playbackRate.value = rate;
     let g = ctx.createGain();
     g.gain.setValueAtTime(0, when);
     g.gain.linearRampToValueAtTime(1, when + 0.0025);
     src.connect(g);
-    g.connect(au.out);
-    src.start(when, offset);
+    g.connect(au.keysIn || au.out);
+    src.start(when, playOff);
     let v = { pad: padIndex, src: src, gain: g, startAt: when, offset: offset, held: !!opts.held,
+      rate: rate, rev: spec.rev, chop: chop, ring: ring, sx: spec.sx || 1,
       source: source, recEvent: null, stopAt: 0, done: false, glowTimer: null, endTimer: null };
     au.voices.push(v);
     if (loop.on && loop.overdub && source === 'live') loopCapture(v, when);
     src.onended = function () { audioDropVoice(v); };
     let timedMs = opts.dur ? Math.max(source === 'replay' ? 30 : CONFIG.MIN_SOUND_MS, opts.dur)
-      : (opts.held ? null : Math.round((state.length || 0.5) * 1000));
-    let caps = ex ? ex.caps : au.caps;
-    let cap = caps && caps[padIndex];
+      : (opts.held || keyOwnsLen(padIndex) ? null : Math.round((state.length || 0.5) * 1000));
     if (timedMs) audioStopVoice(v, when + timedMs / 1000, false);
-    if (cap) audioStopVoice(v, when + cap, false);
-    if (source === 'live' && rec.status !== 'idle') {
+    if (spec.cap) audioStopVoice(v, when + spec.cap / rate, false);
+    // Trim (or the end of a reversed chop): the key stops there, sped up or slowed by Tape.
+    if (spec.trim) audioStopVoice(v, when + spec.trim / rate, false);
+    if (source === 'live') {
       recordPress(v, padIndex);
-      if (v.recEvent && rec.status === 'rec') {
+      if (v.recEvent && (rec.status === 'rec' || v.recEvent.wall)) {
         let heardAt = opts.snapAt || (now() + (when - ctx.currentTime) * 1000);
-        v.recEvent.t = Math.max(0, Math.round(heardAt - rec.start));
+        v.recEvent.t = Math.max(0, Math.round(heardAt - (v.recEvent.wall ? 0 : rec.start)));
       }
     }
     let delayMs = Math.max(0, (when - ctx.currentTime) * 1000);
@@ -2516,16 +2725,21 @@
 
   function audioHeads() {
     let ctx = au.ctx;
-    let live = ctx ? au.voices.filter(function (v) { return !v.done && v.startAt <= ctx.currentTime; }).slice(-headEls.length) : [];
+    let live = ctx ? au.voices.filter(function (v) {
+      return !v.done && v.startAt <= ctx.currentTime && (state.padSrc[v.pad] || 0) === tlSrc;
+    }).slice(-headEls.length) : [];
+    let dur = srcDuration();
+    let B = selBlock();
     headEls.forEach(function (head, k) {
       let v = live[k];
-      if (!v || !state.duration) { head.classList.remove('is-on'); return; }
-      let t = v.offset + Math.max(0, ctx.currentTime - v.startAt);
+      if (!v || !dur) { head.classList.remove('is-on'); return; }
+      let t = voicePos(v, ctx.currentTime);
       head.style.setProperty('--c', padColor(v.pad));
-      head.style.left = clamp(t / state.duration * 100, 0, 100) + '%';
+      if (B && B.i === v.pad) t = B.a + (t - B.a) * B.sx;      // it crosses the block as drawn
+      head.style.left = Math.max(0, t / dur * 100) + '%';
       head.classList.add('is-on');
     });
-    drawWave(live);
+    paintWave(live);
     return au.voices.some(function (v) { return !v.done; });
   }
 
@@ -2552,87 +2766,177 @@
     return out;
   }
 
-  // The waveform is rendered once per sound (and on resize); each frame only
-  // copies it and draws the moving playheads.
-  function renderWaveImage() {
-    let cv = dom.auWave;
-    if (!cv || !au.analysis) return;
+  /* The key map's waveform, drawn for the part in view. On your own sounds it
+     fills the big screen: the selected key's chop is lit, and bars turn the
+     key's colour as it plays through them. The strip underneath always shows
+     the whole sound, every key's spot, and the window you're looking through. */
+  function renderWaveImage() { drawTlWave(); }
+  let waveRaf = 0;
+  function drawTlWave() {
+    if (waveRaf) return;
+    waveRaf = requestAnimationFrame(function () { waveRaf = 0; paintWave(null); });
+  }
+  function mapAnalysis() { let ex = srcExtra(); return ex ? ex.analysis : (activeKind === 'au' ? au.analysis : null); }
+  function mapBuffer() { let ex = srcExtra(); return ex ? ex.buffer : (activeKind === 'au' ? au.buffer : null); }
+
+  // Sizes a canvas to its box; returns its pixel ratio, or 0 while it's not on screen.
+  function fitCanvas(cv) {
     let dpr = Math.min(2, window.devicePixelRatio || 1);
-    let w = Math.max(1, Math.round(cv.clientWidth * dpr));
-    let h = Math.max(1, Math.round(cv.clientHeight * dpr));
-    cv.width = w;
-    cv.height = h;
-    let img = document.createElement('canvas');
-    img.width = w;
-    img.height = h;
-    let g = img.getContext('2d');
-    let peaks = au.analysis.peaks;
-    let bars = Math.max(24, Math.floor(w / (3 * dpr)));
-    let bw = w / bars;
-    let css = getComputedStyle(document.documentElement);
-    let ink = css.getPropertyValue('--ink-3').trim() || '#86847E';
-    let waveH = h * 0.8;
-    let mid = waveH / 2;
-    g.fillStyle = ink;
-    g.globalAlpha = 0.75;
-    for (let i = 0; i < bars; i++) {
-      let p = peaks[Math.min(peaks.length - 1, Math.floor(i / bars * peaks.length))];
-      let bh = Math.max(2 * dpr, p * waveH * 0.94);
-      g.fillRect(i * bw + bw * 0.18, mid - bh / 2, Math.max(1, bw * 0.64), bh);
+    let w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
+    if (!w || !h) return 0;
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    return dpr;
+  }
+
+  // Bar heights for bars first..first+count of total across the sound. Zoomed in past
+  // the overview's detail they're read from the sound itself, so you see the real attack.
+  const rawTops = new WeakMap();
+  const barMemos = [{}, {}];   // the sound, and the selected block (slot)
+  function waveBars(an, buf, total, first, count, slot) {
+    let key = total + ':' + first + ':' + count;
+    let memo = barMemos[slot];
+    if (memo.key === key && memo.buf === (buf || an)) return memo.bars;
+    let out = new Float32Array(count);
+    let peaks = an.peaks;
+    if (!buf || total <= peaks.length) {
+      for (let i = 0; i < count; i++) {
+        let a = Math.floor((first + i) / total * peaks.length);
+        let b = Math.max(a + 1, Math.floor((first + i + 1) / total * peaks.length));
+        let m = 0;
+        for (let k = a; k < b && k < peaks.length; k++) if (peaks[k] > m) m = peaks[k];
+        out[i] = m;
+      }
+    } else {
+      let chans = [];
+      for (let c = 0; c < Math.min(2, buf.numberOfChannels); c++) chans.push(buf.getChannelData(c));
+      let top = rawTops.get(buf);
+      if (top === undefined) {
+        top = 0;
+        chans.forEach(function (d) { for (let s = 0; s < d.length; s += 7) { let x = d[s] < 0 ? -d[s] : d[s]; if (x > top) top = x; } });
+        rawTops.set(buf, top);
+      }
+      let step = buf.length / total;
+      for (let i = 0; i < count; i++) {
+        let a = Math.max(0, Math.floor((first + i) * step));
+        let b = Math.min(buf.length, Math.max(a + 1, Math.floor((first + i + 1) * step)));
+        let stride = Math.max(1, Math.floor((b - a) / 160));
+        let m = 0;
+        for (let c = 0; c < chans.length; c++) {
+          let d = chans[c];
+          for (let s = a; s < b; s += stride) { let x = d[s] < 0 ? -d[s] : d[s]; if (x > m) m = x; }
+        }
+        out[i] = top ? Math.min(1, Math.pow(m / top, 0.8)) : 0;
+      }
+    }
+    barMemos[slot] = { key: key, buf: buf || an, bars: out };
+    return out;
+  }
+
+  // live: the voices sounding now (from audioHeads), or null to look them up.
+  function paintWave(live) {
+    let tw = dom.tlWave;
+    if (!tw) return;
+    let an = mapAnalysis();
+    tw.style.display = an ? 'block' : 'none';
+    dom.tlMap.classList.toggle('has-wave', !!an);
+    let dur = srcDuration();
+    if (!an || !dur) return;
+    let dpr = fitCanvas(tw);
+    if (dpr) {
+      if (!live) {
+        let ctx = au.ctx;
+        live = ctx ? au.voices.filter(function (v) { return !v.done && v.startAt <= ctx.currentTime && (state.padSrc[v.pad] || 0) === tlSrc; }) : [];
+      }
+      let w = tw.width, h = tw.height;
+      let g = tw.getContext('2d');
+      g.clearRect(0, 0, w, h);
+      let css = getComputedStyle(document.documentElement);
+      let quiet = css.getPropertyValue('--ink-3').trim() || '#86847E';
+      let ink = css.getPropertyValue('--ink').trim() || '#F3F3EF';
+      // Bars sit on a grid tied to the sound, so sliding moves them instead of making them shimmer.
+      let total = Math.max(24, Math.round(w / (3 * dpr) * tlView.z));
+      let first = Math.floor(tlView.o * total);
+      let count = Math.max(0, Math.min(total - first, Math.ceil(total / tlView.z) + 1));
+      let bars = waveBars(an, mapBuffer(), total, first, count, 0);
+      let bw = w * tlView.z / total;
+      let runs = live.map(function (v) {
+        let a = v.rev ? v.offset + v.chop : v.offset;
+        let b = voicePos(v, au.ctx.currentTime);
+        return { a: Math.min(a, b), b: Math.max(a, b), c: padColor(v.pad), pad: v.pad };
+      });
+      // One bar: peak p, at source time t, drawn where the map shows time at.
+      let bar = function (p, t, at, lit, from) {
+        let run = null;
+        for (let r = from.length - 1; r >= 0 && !run; r--) if (t >= from[r].a && t <= from[r].b) run = from[r];
+        g.globalAlpha = run ? 1 : lit ? 0.9 : mapDocked ? 0.62 : 0.5;
+        g.fillStyle = run ? run.c : lit ? ink : quiet;
+        let bh = Math.max(dpr, p * h * 0.94);
+        g.fillRect((at / dur - tlView.o) * tlView.z * w - bw * 0.3, (h - bh) / 2, Math.max(1, bw * 0.6), bh);
+      };
+      // The selected block is drawn as long as it plays: stretched, its wave
+      // spreads out (or bunches up) over whatever comes after it.
+      let B = selBlock();
+      let bEnd = B ? B.a + B.len * B.sx : 0;
+      let plain = !B || B.sx === 1;
+      let others = plain ? runs : runs.filter(function (r) { return r.pad !== B.i; });
+      for (let k = 0; k < count; k++) {
+        let t = (first + k + 0.5) / total * dur;
+        if (!B || t < B.a || t > bEnd) bar(bars[k], t, t, false, others);
+      }
+      if (B) {
+        let mine = plain ? runs : runs.filter(function (r) { return r.pad === B.i; });
+        let va = Math.max(B.a, tlView.o * dur), vb = Math.min(bEnd, (tlView.o + 1 / tlView.z) * dur);
+        if (vb > va) {
+          let n = Math.max(24, Math.round(total * B.sx));
+          let f2 = Math.max(0, Math.floor((B.a + (va - B.a) / B.sx) / dur * n));
+          let c2 = Math.max(0, Math.min(n, Math.ceil((B.a + (vb - B.a) / B.sx) / dur * n)) - f2);
+          let inside = waveBars(an, mapBuffer(), n, f2, c2, 1);
+          for (let k = 0; k < c2; k++) {
+            let t = (f2 + k + 0.5) / n * dur;
+            if (t >= B.a && t <= B.a + B.len) bar(inside[k], t, B.a + (t - B.a) * B.sx, mapDocked || !plain, mine);
+          }
+        }
+      }
+      g.globalAlpha = 1;
+    }
+    if (mapDocked) paintOverview(an, dur);
+  }
+
+  let overKey = '';
+  function paintOverview(an, dur) {
+    let cv = dom.tlOverWave;
+    let dpr = cv ? fitCanvas(cv) : 0;
+    if (!dpr) return;
+    let keys = activeList().filter(function (i) { return (state.padSrc[i] || 0) === tlSrc; });
+    let key = [state.videoId, tlSrc, cv.width, cv.height, mapEnd.toFixed(3), state.selected, keys.map(function (i) { return keyTime(i); }).join()].join('|');
+    if (key === overKey) return;
+    overKey = key;
+    let w = cv.width, h = cv.height;
+    let g = cv.getContext('2d');
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--ink-3').trim() || '#86847E';
+    g.globalAlpha = 0.5;
+    let sw = w / mapEnd;
+    let n = Math.max(24, Math.floor(sw / (2 * dpr)));
+    let waveH = h - 7 * dpr;
+    for (let k = 0; k < n; k++) {
+      let p = an.peaks[Math.min(an.peaks.length - 1, Math.floor(k / n * an.peaks.length))];
+      let bh = Math.max(dpr, p * waveH * 0.9);
+      g.fillRect(k / n * sw, (waveH - bh) / 2, Math.max(1, sw / n * 0.5), bh);
     }
     g.globalAlpha = 1;
-    // Each key's moment: a small tick in its pop colour along the bottom
-    // (not on the starter kit, where the slim bar sits over that edge).
-    let tickH = Math.max(6 * dpr, h * 0.09);
-    if (!starterMode) activeList().forEach(function (i) {
-      let x = Math.round(state.times[i] / state.duration * w);
+    keys.forEach(function (i) {
       g.fillStyle = padColor(i);
-      g.fillRect(x, h - tickH, Math.max(2, 2 * dpr), tickH);
+      let on = i === state.selected;
+      g.fillRect(Math.round(keyTime(i) / dur * sw), on ? 0 : h - 5 * dpr, 2 * dpr, on ? h : 5 * dpr);
     });
-    au.waveImg = img;
-    drawWave([]);
-    drawTlWave();
   }
 
-  // The key map's faint waveform, behind its marks: the sound that map is showing.
-  function drawTlWave() {
-    let tw = dom.tlWave;
-    let an = srcExtra() ? srcExtra().analysis : (activeKind === 'au' ? au.analysis : null);
-    if (!tw || !an) return;
-    let tdpr = Math.min(2, window.devicePixelRatio || 1);
-    tw.width = Math.max(1, Math.round(tw.clientWidth * tdpr));
-    tw.height = Math.max(1, Math.round(tw.clientHeight * tdpr));
-    let tg = tw.getContext('2d');
-    tg.clearRect(0, 0, tw.width, tw.height);
-    tg.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--ink-3').trim() || '#86847E';
-    let peaks = an.peaks;
-    let tb = Math.max(24, Math.floor(tw.width / (3 * tdpr)));
-    let tbw = tw.width / tb;
-    for (let i = 0; i < tb; i++) {
-      let p = peaks[Math.min(peaks.length - 1, Math.floor(i / tb * peaks.length))];
-      let bh = Math.max(1, p * tw.height * 0.9);
-      tg.fillRect(i * tbw + tbw * 0.2, (tw.height - bh) / 2, Math.max(1, tbw * 0.6), bh);
-    }
-  }
-
-  function drawWave(live) {
+  // After recording, the live picture is wiped; the map (if there's a sound) shows itself again.
+  function drawWave() {
     let cv = dom.auWave;
-    if (!cv || !au.waveImg || activeKind !== 'au' || au.mic) return;
-    let g = cv.getContext('2d');
-    g.clearRect(0, 0, cv.width, cv.height);
-    g.drawImage(au.waveImg, 0, 0);
-    if (!live || !live.length || !au.ctx) return;
-    let dpr = Math.min(2, window.devicePixelRatio || 1);
-    live.forEach(function (v) {
-      let t = v.offset + Math.max(0, au.ctx.currentTime - v.startAt);
-      let x = t / state.duration * cv.width;
-      let x0 = v.offset / state.duration * cv.width;
-      g.fillStyle = padColor(v.pad);
-      g.globalAlpha = 0.22;
-      g.fillRect(x0, 0, Math.max(2, x - x0), cv.height);
-      g.globalAlpha = 1;
-      g.fillRect(Math.round(x) - dpr, 0, 2 * dpr, cv.height);
-    });
+    if (cv && cv.width) cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
+    drawTlWave();
   }
 
   /* ---------- analysis (runs in a worker) ---------- */
@@ -3159,6 +3463,7 @@
       let keys = [];
       for (let p = 0; p < 36; p++) if (state.padSrc[p] === j + 1) keys.push(p);
       ex.shuffleN = (ex.shuffleN || 0) + 1;
+      if (isVoiceExtra(ex)) return;   // your voice stays where you recorded it
       dealExtraTimes(ex, keys, AU_FLAVOURS[ex.shuffleN % AU_FLAVOURS.length]);
     });
   }
@@ -3200,6 +3505,19 @@
     }
     padSrc.forEach(function (v, p) { state.padSrc[p] = map[v] || 0; });
     extras.forEach(function (ex, j) { if (ex.kit) ex.caps = extraKitCaps(ex, j + 1); });
+    // Bass & keys: its keycap names, from the key in its title.
+    let ik = extras.filter(function (ex) { return /^Bass & keys · /.test(ex.title); });
+    if (ik.length) {
+      try {
+        let st = await loadMod('starter');
+        ik.forEach(function (ex) {
+          ex.inKey = true;
+          ex.names = st.namesFor(st.shiftFor(ex.title.slice('Bass & keys · '.length)));
+          // Its slices start where a fresh render puts them: the sound is that render.
+          ex.kitTimes = st.sliceTimes();
+        });
+      } catch (err) { /* names are a nicety */ }
+    }
     afterExtrasChange();
     saveSoon();   // persist the restored extras so a reload right after this cannot lose them
   }
@@ -3249,6 +3567,23 @@
     add.id = 'srcTabAdd';
     add.hidden = extras.length >= EXTRA_MAX;
     box.appendChild(add);
+    // Your own sound: the starter chords and bass, moved into its key.
+    if (activeKind === 'au' && state.videoId !== STARTER_ID && extras.length < EXTRA_MAX && !extras.some(function (x) { return x.inKey; })) {
+      let bk = el('button', 'src-tab src-tab-add', '+ Bass & keys');
+      bk.type = 'button';
+      bk.id = 'srcTabKeys';
+      bk.setAttribute('data-tip', 'Chords and bass from the starter kit, in the key of your sound');
+      box.appendChild(bk);
+    }
+    // Uploads: Split pulls the hits and the tones apart (needs both extra slots).
+    if (activeKind === 'au' && au.origin === 'file' && !extras.length) {
+      let sp = el('button', 'src-tab src-tab-add', splitBusy ? 'Splitting…' : 'Split');
+      sp.type = 'button';
+      sp.id = 'srcTabSplit';
+      sp.disabled = splitBusy;
+      sp.setAttribute('data-tip', 'Pull your upload apart: its hits on the bottom row, its tones on the number row');
+      box.appendChild(sp);
+    }
   }
 
   // Show sound k's keys: select its first active key, or just switch the map if it has none on screen.
@@ -3270,7 +3605,84 @@
     let tab = e.target.closest('.src-tab');
     if (!tab) return;
     if (tab.id === 'srcTabAdd') { askToAdd = true; dom.fileInput.click(); return; }
+    if (tab.id === 'srcTabKeys') { addKeysInKey(); return; }
+    if (tab.id === 'srcTabSplit') { splitUpload(); return; }
     switchSource(Number(tab.getAttribute('data-src')));
+  }
+
+  // Split an upload into hits and tones, each an extra sound on its own row.
+  let splitBusy = false;
+  async function splitUpload() {
+    if (splitBusy || !au.buffer || activeKind !== 'au') return;
+    if (extras.length) { toast('Split needs both extra slots · remove your extra sounds first', 'warn'); return; }
+    splitBusy = true;
+    renderTimeline();
+    let vid = state.videoId;
+    toast('Splitting your sound… you can keep playing', 'ok', 4000);
+    try {
+      let mod = await loadMod('split');
+      let last = 0;
+      let res = await mod.splitSound(au.buffer, function (p) {
+        let pc = Math.round(p * 100);
+        if (pc - last >= 25) { last = pc; toast('Splitting · ' + pc + '%'); }
+      });
+      if (state.videoId !== vid) return;
+      let ctx = audioCtx();
+      let song = await loadMod('song');
+      let base = shortName(state.title) || 'Your sound';
+      let parts = [['hits', 'drums', res.hits], ['tones', 'melody', res.tones]];
+      for (let j = 0; j < parts.length; j++) {
+        let data = parts[j][2];
+        let pk = 0;
+        for (let i = 0; i < data.length; i++) { let a = Math.abs(data[i]); if (a > pk) pk = a; }
+        if (pk > 0.01) { let g = 0.89 / pk; for (let i = 0; i < data.length; i++) data[i] *= g; }
+        let buf = ctx.createBuffer(1, data.length, res.sr);
+        buf.getChannelData(0).set(data);
+        let title = base + ' · ' + parts[j][0];
+        let blob = new Blob([song.encodeWav(buf, { title: title, bits: 16 })], { type: 'audio/wav' });
+        await addExtra(buf, await auAnalyze(buf), { id: newLocalId(), title: title, origin: 'file', blob: blob, mime: 'audio/wav' }, parts[j][1]);
+      }
+      toast('Split · hits on Z–M, tones on 1–0', 'ok', 5000);
+    } catch (err) {
+      toast("Couldn't split that sound", 'error');
+    } finally { splitBusy = false; renderTimeline(); }
+  }
+
+  // Bass & keys: detect the key of your sound, render the starter's chords and
+  // bass in it, and put them on the Q and A rows as an extra sound.
+  let inKeyBusy = false;
+  async function addKeysInKey() {
+    if (inKeyBusy || !au.buffer) return;
+    if (extras.length >= EXTRA_MAX) { toast('You can add up to 2 extra sounds — remove one first', 'warn'); return; }
+    inKeyBusy = true;
+    toast('Listening for the key…');
+    try {
+      let mods = await Promise.all([loadMod('export'), loadMod('groove'), loadMod('starter'), loadMod('song')]);
+      let key = await soundKey();
+      if (!key) { toast("Couldn't hear a clear key in this sound — adding them in C", 'warn'); }
+      let shift = mods[2].shiftFor(key || 'C');
+      let kit = await mods[2].renderStarter(mods[1], shift);
+      let keys = [];
+      kit.roles.forEach(function (r, i) { if (r === 'chords' || r === 'bass') keys.push(i); });
+      let title = 'Bass & keys · ' + (key || 'C');
+      let wav = mods[3].encodeWav(kit.buffer, { title: title, bits: 16 });
+      let blob = new Blob([wav], { type: 'audio/wav' });
+      let ex = {
+        id: newLocalId(), title: title, buffer: kit.buffer, analysis: await auAnalyze(kit.buffer),
+        origin: 'kit', blob: blob, mime: 'audio/wav', color: EXTRA_COLORS[extras.length],
+        times: kit.times.slice(), kitTimes: kit.times.slice(), used: [], kit: true, inKey: true, names: kit.names
+      };
+      extras.push(ex);
+      let k = extras.length;
+      keys.forEach(function (p) { state.padSrc[p] = k; padReady[p] = true; });
+      compactExtras();
+      ex.caps = extraKitCaps(ex, extras.indexOf(ex) + 1);
+      auStore(ex.id, { blob: blob, mime: 'audio/wav', title: title, origin: 'kit' });
+      afterExtrasChange();
+      toast(key ? 'Your sound is in ' + key + ' · chords on Q–P, bass on A–L' : 'Chords on Q–P, bass on A–L', 'ok', 5000);
+    } catch (err) {
+      toast("Couldn't make the bass and keys", 'error');
+    } finally { inKeyBusy = false; }
   }
 
   /* ---------- add it or start fresh ---------- */
@@ -3383,6 +3795,7 @@
     stopClusterWarmup();
     stopWarmCycle();
     useKind('au');
+    if (meta.bpm >= 40 && meta.bpm <= 240) analysis.bpm = meta.bpm;   // a print knows its tempo
     au.buffer = buffer;
     au.analysis = analysis;
     au.origin = meta.origin || 'rec';
@@ -3396,6 +3809,9 @@
     state.title = meta.title || 'Your sound';
     state.duration = buffer.duration;
     let L = meta.layout;
+    kfReset();
+    if (L && L.kf) state.keyFx = L.kf.slice();
+    setShape(L && L.fx ? L.fx : { c: 0, e: '', s: 0 }, true);
     if (L && L.times) {
       state.times = L.times.map(function (t) { return round(clamp(t, 0, Math.max(0, buffer.duration - 0.05)), 3); });
       state.origTimes = (L.origTimes || L.times).slice();
@@ -3405,7 +3821,7 @@
       auAssign('mix', 0.06);
     }
     au.caps = au.kit ? auKitCaps() : null;
-    if (analysis.bpm >= 70 && analysis.bpm <= 180 && !clockOn()) { metro.bpm = analysis.bpm; renderMetro(); renderDrums(); }
+    if (analysis.bpm >= 70 && analysis.bpm <= 180 && !clockOn() && !lk.conn) { metro.bpm = analysis.bpm; renderMetro(); renderDrums(); }
     setStarterMode(meta.id === STARTER_ID);
     if (L && L.padSrc) restoreExtras(L.extras || [], L.padSrc);
     pendingLayout = null;
@@ -3420,7 +3836,7 @@
     requestAnimationFrame(renderWaveImage);
     finishLoader();
     saveNow();
-    if (isLocalAu(meta.id) && meta.blob) auStore(meta.id, { blob: meta.blob, mime: meta.mime || '', title: state.title, origin: au.origin });
+    if (isLocalAu(meta.id) && meta.blob) auStore(meta.id, { blob: meta.blob, mime: meta.mime || '', title: state.title, origin: au.origin, bpm: meta.bpm >= 40 && meta.bpm <= 240 ? meta.bpm : 0 });
     if (bootFromShare) {
       bootFromShare = false;
       try { history.replaceState(null, '', '/' + location.search); } catch (err) { /* ignore */ }
@@ -3460,7 +3876,7 @@
         return;
       }
       let bytes = await rec2.blob.arrayBuffer();
-      auOpen(bytes, { id: id, title: title || rec2.title, origin: rec2.origin || 'rec', blob: rec2.blob, mime: rec2.mime, layout: L });
+      auOpen(bytes, { id: id, title: title || rec2.title, origin: rec2.origin || 'rec', blob: rec2.blob, mime: rec2.mime, layout: L, bpm: rec2.bpm || 0 });
       return;
     }
     showLoader('audio');
@@ -3984,12 +4400,17 @@
     return data;
   }
 
-  /* ---------- looper: layer on top of your samppl (sound mode) ----------
+  /* ---------- looper: build a samppl in lanes (sound mode) ----------
      Tap Layer: the samppl loops on the audio clock (seamless, rounded to whole
-     beats) and anything you play is added to the loop where you played it.
-     Tap again (Done) to keep the layer; Undo drops the last one. Like a loop
-     pedal / Koala's overdub, but every layer stays editable as key hits. */
-  const loop = { on: false, overdub: false, startCtx: 0, len: 0, scheduled: -1, timer: null, raf: 0, layer: 1, added: 0, flash: [] };
+     beats) and what you play is added to a lane, where you played it. Tap Done:
+     the pass ends and the loop plays on, so you can keep the moment as a
+     section (Enter), switch a lane's pattern, mute a lane, or tap Layer again.
+     Like a loop pedal or Koala's overdub, but every hit stays editable. */
+  const loop = { on: false, overdub: false, startCtx: 0, len: 0, scheduled: -1, timer: null, raf: 0, layer: 1, added: 0, flash: [],
+    song: null, songAt: -1, endTimer: 0 };
+  // Which lane Layer records into: the next empty one, unless you picked one.
+  let laneSel = 1;
+  let laneAuto = true;
 
   function loopLenMs(take) {
     if (take.loopMs) return take.loopMs;
@@ -4002,34 +4423,105 @@
 
   function loopCycleAt(ctxTime) { return Math.floor((ctxTime - loop.startCtx) / loop.len); }
 
-  function startLoop(overdub) {
+  // opts.song: play the song once through instead of looping what's live.
+  function startLoop(overdub, opts) {
     let ctx = audioCtx();
     if (!ctx || !au.buffer || !state.take || !state.take.events.length) return;
     if (rec.status !== 'idle') finishRecording();
     if (metro.on) stopMetro();
     stopAll(true);
-    state.take.loopMs = loopLenMs(state.take);
+    let t = state.take;
+    t.loopMs = loopLenMs(t);
     loop.on = true;
-    loop.overdub = !!overdub;
-    loop.len = state.take.loopMs / 1000;
+    loop.overdub = false;
+    loop.song = opts && opts.song ? songPlan(t) : null;
+    loop.songAt = -1;
+    loop.len = t.loopMs / 1000;
     loop.startCtx = ctx.currentTime + 0.06;
-    drumsForReplay(state.take, loop.startCtx);
+    groove.plan = drumPlanAt;
+    drumsForReplay(t, loop.startCtx);
     loop.scheduled = -1;
-    loop.layer = (state.take.layers || 1) + 1;
-    loop.added = 0;
-    if (!overdub) replay.on = true;
+    replay.on = true;
+    if (overdub) beginPass();
     clearInterval(loop.timer);
     loop.timer = setInterval(loopTick, 40);
     loopTick();
     cancelAnimationFrame(loop.raf);
     loop.raf = requestAnimationFrame(loopFrame);
     renderRec();
+    renderLayersSoon();
+  }
+
+  // A pass: what you play now goes into one lane (and the pattern it plays).
+  function beginPass() {
+    let t = state.take;
+    pushHistory();                         // one undo step per pass
+    loop.overdub = true;
+    replay.on = false;
+    loop.layer = laneTarget(t);
+    loop.added = 0;
+    laneSel = loop.layer;
+    // You hear the lane you're playing into.
+    if (takeMuted(t).indexOf(loop.layer) !== -1) t.muted = takeMuted(t).filter(function (l) { return l !== loop.layer; });
+    renderRec();
+    renderLayersSoon();
+  }
+
+  // The pass ends; the loop plays on.
+  function finishPass(quiet) {
+    if (!loop.on || !loop.overdub) return;
+    // Keys still sounding finish their hits first.
+    au.voices.slice().forEach(function (v) { if (v.loopEv) loopCommit(v); });
+    loop.overdub = false;
+    replay.on = true;
+    let t = state.take;
+    if (!t) return;
+    t.loop = true;
+    t.ms = t.loopMs;
+    let l = loop.layer;
+    if (loop.added) {
+      t.layers = Math.max(layerCount(t), l);
+      saveLayeredBeat();
+      let p = lanePick(t, l);
+      if (!quiet) toast('Lane ' + l + (p ? ' · pattern ' + PATTERN_NAMES[p] : '') + ' added · ' + keepHint(), 'ok', 4000);
+    } else {
+      takeHistory.pop();                   // nothing changed: no undo step
+      if (!quiet) toast('Nothing new played — the loop is unchanged');
+    }
+    loop.added = 0;
+    saveSoon();
+    renderRec();
+    renderLayersSoon();
+  }
+
+  function keepHint() { return IS_TOUCH ? 'Keep saves it as a section' : 'Enter keeps it as a section'; }
+
+  function laneHits(t, l) {
+    let p = lanePick(t, l);
+    let n = 0;
+    t.events.forEach(function (e) { if (layerOf(e) === l && patOf(e) === p) n++; });
+    return n;
+  }
+  function laneTarget(t) {
+    if (!laneAuto) return clamp(laneSel, 1, LANE_MAX);
+    for (let l = 1; l <= LANE_MAX; l++) if (!laneHits(t, l)) return l;
+    return LANE_MAX;
   }
 
   function loopTick() {
     if (!loop.on || !au.ctx) return;
     let upcoming = loopCycleAt(au.ctx.currentTime + 0.2);
     while (loop.scheduled < upcoming) { loop.scheduled++; scheduleLoopCycle(loop.scheduled); }
+    // The song ends after its last loop.
+    if (loop.song && !loop.endTimer && loop.scheduled >= loop.song.total) {
+      let end = loop.startCtx + loop.song.total * loop.len;
+      loop.endTimer = setTimeout(function () {
+        loop.endTimer = 0;
+        if (!loop.on || !loop.song) return;
+        stopReplay();
+        toast("That's the song · Trackouts packs it for your music app", 'ok', 5000);
+      }, Math.max(0, (end - au.ctx.currentTime) * 1000) + 150);
+    }
   }
 
   function scheduleLoopEvent(e, cycle) {
@@ -4046,10 +4538,23 @@
     if (loop.flash.length > 400) loop.flash.splice(0, 200);
   }
 
+  // Each loop plays what's live, or the song's section for that loop. Changes
+  // you make while it plays land on the next loop (it's scheduled just ahead).
   function scheduleLoopCycle(cycle) {
-    heardEvents(state.take).forEach(function (e) {
-      if (e.t < state.take.loopMs) scheduleLoopEvent(e, cycle);
+    let t = state.take;
+    let combo = comboAtCycle(t, loop.song, cycle);
+    if (!combo) return;
+    if (loop.songRec && !loop.song) songRecNote(t, combo, cycle);
+    comboEvents(t, combo).forEach(function (e) {
+      if (e.t < t.loopMs) scheduleLoopEvent(e, cycle);
     });
+    if (loop.song) {
+      let k = entryAt(loop.song, cycle);
+      let at = loop.startCtx + cycle * loop.len;
+      loop.flash.push(setTimeout(function () {
+        if (loop.on && loop.song && loop.songAt !== k) { loop.songAt = k; if (infoView === 'layers') renderLayerList(); }
+      }, Math.max(0, (at - au.ctx.currentTime) * 1000)));
+    }
   }
 
   function loopFrame() {
@@ -4060,19 +4565,22 @@
     loop.raf = requestAnimationFrame(loopFrame);
   }
 
-  // A key played while layering: remember where in the loop it was heard.
+  // A key played during a pass: remember where in the loop it was heard.
   function loopCapture(v, when) {
     let pos = ((when - loop.startCtx) % loop.len + loop.len) % loop.len;
     // Snap to beat: the new hit repeats on the loop's own 1/16 (or 1/8) grid.
     if (metro.snap) {
       let sub = (60 / (metro.bpm || 100)) * (4 / metro.snap);
-      pos = Math.round(pos / sub) * sub;
-      if (pos >= loop.len - 0.001) pos = 0;
+      pos += (swungGridAt(0, pos, sub, metro.snap) - pos) * metro.snapStr / 100;
+      if (pos >= loop.len - 0.001 || pos < 0) pos = 0;
     }
-    v.loopEv = { i: v.pad, t: Math.round(pos * 1000), d: null, l: loop.layer };
+    v.loopEv = { i: v.pad, t: Math.round(pos * 1000), d: null };
+    if (loop.layer > 1) v.loopEv.l = loop.layer;
+    let p = lanePick(state.take, loop.layer);
+    if (p) v.loopEv.p = p;
   }
 
-  // Its sound ended: add it to the loop (and to cycles already scheduled).
+  // Its sound ended: add it to the loop (and to loops already scheduled).
   function loopCommit(v) {
     let ev = v.loopEv;
     v.loopEv = null;
@@ -4083,14 +4591,21 @@
     state.take.events.push(ev);
     loop.added += 1;
     renderLayersSoon();
+    if (loop.song) return;
     let heardCycle = loopCycleAt(v.startAt);
     for (let c = heardCycle + 1; c <= loop.scheduled; c++) scheduleLoopEvent(ev, c);
   }
 
   function stopLoop() {
     if (!loop.on) return;
-    let wasOverdub = loop.overdub;
+    if (loop.songRec) finishSongRec();
+    if (loop.overdub) finishPass();
     loop.on = false;
+    loop.song = null;
+    loop.songAt = -1;
+    groove.plan = null;
+    clearTimeout(loop.endTimer);
+    loop.endTimer = 0;
     clearInterval(loop.timer);
     cancelAnimationFrame(loop.raf);
     loop.flash.forEach(clearTimeout);
@@ -4101,66 +4616,75 @@
       try { v.src.stop(); } catch (err) { /* ignore */ }
       audioDropVoice(v);
     });
-    // Live keys still sounding finish their layer events first.
-    au.voices.slice().forEach(function (v) { if (v.loopEv) { loop.on = true; loopCommit(v); loop.on = false; } });
     if (dom.takeBar) dom.takeBar.style.removeProperty('--loop-p');
     for (let i = 0; i < 36; i++) if (!downKeys[i]) setDown(i, false);
-    if (wasOverdub && state.take) {
-      state.take.loop = true;
-      state.take.ms = state.take.loopMs;
-      if (loop.added) {
-        state.take.layers = loop.layer;
-        saveLayeredBeat();
-        toast('Layer ' + loop.layer + ' added — tap Layer to stack another', 'ok');
-      } else {
-        toast('Nothing new played — the loop is unchanged');
-      }
-      saveSoon();
-    }
     replay.on = false;
     renderLayersSoon();
   }
 
-  function undoLayer() {
-    let t = state.take;
-    if (!t || !t.layers || t.layers < 2) return;
-    let top = t.layers;
-    pushHistory();
-    t.events = t.events.filter(function (e) { return layerOf(e) !== top; });
-    t.layers = top - 1;
-    t.muted = takeMuted(t).filter(function (l) { return l !== top; });
-    saveLayeredBeat();
-    saveSoon();
-    renderRec();
-    renderLayersSoon();
-    toast('Removed layer ' + top);
-  }
+  function undoLayer() { undoTakeEdit(); }
 
+  // Layer: start a pass (looping first if needed); Done: end it, the loop plays on.
   function toggleLayer() {
     if (activeKind !== 'au' || !state.take) return;
-    if (loop.on && loop.overdub) { stopLoop(); renderRec(); return; }
-    if (loop.on) stopLoop();
-    startLoop(true);
+    if (loop.on && loop.overdub) { finishPass(); return; }
+    if (loop.on && !loop.song) { beginPass(); }
+    else startLoop(true);
     setInfoView('layers');
-    toast('Looping — play on top, tap Done when it sounds good');
+    if (loop.on && loop.overdub) toast('Lane ' + loop.layer + ' · play on top, tap Done when it sounds good');
   }
 
-  /* ---------- layers: mute, delete any layer, edit hits (piano roll) ----------
-     Every hit knows its layer (e.l, 1 when missing). Muted layers stay in the
-     take but are skipped wherever it plays or leaves the page (loop, replay,
-     saved beats, share links). The piano roll itself is a lazy module
-     (mods/layers.js) that edits take.events in place. */
-  const LAYER_COLORS = ['var(--pop-pink)', 'var(--pop-cyan)', 'var(--pop-yellow)', 'var(--pop-green)', '#B79CFF', '#FF9F5A'];
-  function layerColor(l) { return LAYER_COLORS[(Math.max(1, l) - 1) % LAYER_COLORS.length]; }
+  /* ---------- lanes, patterns, sections, song ----------
+     A looped samppl is built in lanes: up to five coloured lanes of key hits
+     (e.l, 1 when missing) plus the drum loop, the orange lane. Each lane holds
+     up to four patterns A–D (e.p, 0 when missing) and plays one at a time
+     (take.pick). A muted lane stays in the take but is skipped wherever the
+     samppl plays or leaves the page. A section (take.sections) is a snapshot
+     of which pattern each lane plays, what's muted and the drums; the song
+     (take.song) is an ordered list of sections, each repeated n loops, so
+     fixing pattern B fixes every section that uses it. One model, no modes. */
+  const LANE_MAX = 5;
+  const LANE_COLORS = ['var(--pop-pink)', 'var(--pop-cyan)', 'var(--pop-yellow)', 'var(--pop-green)', 'var(--pop-peach)'];
+  const LANE_NAMES = ['pink', 'cyan', 'yellow', 'green', 'peach'];
+  const PATTERN_NAMES = ['A', 'B', 'C', 'D'];
+  const DRUM_IDS = ['boombap', 'lofi', 'trap', 'house'];
+  const DRUM_NAMES = { boombap: 'Boom-Bap', lofi: 'Lo-Fi', trap: 'Trap', house: 'House' };
+  const DRUM_CODES = { boombap: 'b', lofi: 'l', trap: 't', house: 'h' };
+  const DRUM_BY_CODE = { b: 'boombap', l: 'lofi', t: 'trap', h: 'house' };
+  const SECTION_MAX = 8;
+  const SONG_MAX = 24;
+  const SONG_NS = [1, 2, 4, 8, 16];
+  function layerColor(l) { return LANE_COLORS[(Math.max(1, l) - 1) % LANE_COLORS.length]; }
   function layerOf(e) { return e.l || 1; }
+  function patOf(e) { return e.p || 0; }
   function takeMuted(take) { return (take && take.muted) || []; }
+  function lanePick(take, l) { return (take && take.pick && take.pick[l - 1]) || 0; }
+
+  // What plays: which pattern each lane plays, which lanes are muted, which drums ('' = none).
+  function liveCombo(take) {
+    let pk = [];
+    for (let l = 1; l <= LANE_MAX; l++) pk.push(lanePick(take, l));
+    return { pk: pk, mu: takeMuted(take).slice(), d: take && take.drums && !take.dm ? take.drums.p : '' };
+  }
+  function sectionCombo(sec) { return { pk: sec.pk.slice(), mu: sec.mu.slice(), d: sec.d || '' }; }
+  function sameCombo(a, b) {
+    return a.pk.join() === b.pk.join() && a.d === b.d &&
+      a.mu.slice().sort().join() === b.mu.slice().sort().join();
+  }
+  function comboEvents(take, combo) {
+    if (!take) return [];
+    return take.events.filter(function (e) {
+      let l = layerOf(e);
+      return combo.mu.indexOf(l) === -1 && patOf(e) === (combo.pk[l - 1] || 0);
+    });
+  }
   function heardEvents(take) {
     if (!take) return [];
-    let m = takeMuted(take);
-    return m.length ? take.events.filter(function (e) { return m.indexOf(layerOf(e)) === -1; }) : take.events;
+    let simple = !takeMuted(take).length && !(take.pick && take.pick.some(Boolean)) && !take.events.some(function (e) { return e.p; });
+    return simple ? take.events : comboEvents(take, liveCombo(take));
   }
   function heardTake(take) {
-    if (!take || !takeMuted(take).length) return take;
+    if (!take || heardEvents(take) === take.events) return take;
     let events = heardEvents(take);
     let ms = 0;
     events.forEach(function (e) { ms = Math.max(ms, e.t + e.d); });
@@ -4180,13 +4704,721 @@
     let beat = 60000 / takeBpm();
     return Math.max(beat, Math.ceil(((take.ms || 0) + beat * 0.5) / beat) * beat);
   }
+  // How many bars one loop is.
+  function loopBars(take) { return take && take.loopMs ? take.loopMs / (240000 / takeBpm()) : 1; }
 
-  // Undo for edits made here (roll moves, deletes, layer deletes).
+  // The song as loops: entries, the loop each starts on, and how many loops in all.
+  function songPlan(t) {
+    let entries = (t && t.song || []).filter(function (en) { return t.sections && t.sections[en.s]; });
+    if (!entries.length) return null;
+    let starts = [];
+    let c = 0;
+    entries.forEach(function (en) { starts.push(c); c += en.n; });
+    return { entries: entries, starts: starts, total: c };
+  }
+  function entryAt(plan, cycle) {
+    if (!plan || cycle < 0 || cycle >= plan.total) return -1;
+    for (let k = plan.entries.length - 1; k >= 0; k--) if (cycle >= plan.starts[k]) return k;
+    return -1;
+  }
+  function comboAtCycle(t, plan, cycle) {
+    if (!plan) return liveCombo(t);
+    let k = entryAt(plan, cycle);
+    return k === -1 ? null : sectionCombo(t.sections[plan.entries[k].s]);
+  }
+  // Which drums play at `offset` seconds into the loop/song ('' = none). A song
+  // entry marked x drops its drums for the last bar, so the next part hits harder.
+  function drumPidAt(t, plan, offset, len) {
+    let cycle = Math.max(0, Math.floor((offset + 0.0005) / len));
+    let combo = comboAtCycle(t, plan, cycle);
+    if (!combo || !combo.d) return '';
+    if (plan) {
+      let k = entryAt(plan, cycle);
+      let en = plan.entries[k];
+      if (en && en.x) {
+        let end = (plan.starts[k] + en.n) * len;
+        let bar = 240 / ((t.drums && t.drums.bpm) || metro.bpm || 100);
+        if (offset >= end - Math.min(bar, len) - 0.0005) return '';
+      }
+    }
+    return combo.d;
+  }
+  // The drum clock asks this every 1/16 while a loop plays.
+  function drumPlanAt(time) {
+    let t = state.take;
+    if (!loop.on || !t || !loop.len) return groove.pattern;
+    if (!loop.song && !t.drums) return groove.pattern;      // drums you started yourself keep going
+    return drumPidAt(t, loop.song, time - loop.startCtx, loop.len);
+  }
+
+  function selectLane(l, quiet) {
+    laneSel = clamp(l, 1, LANE_MAX);
+    laneAuto = false;
+    if (infoView !== 'layers' && hasTakeHits()) setInfoView('layers'); else renderLayerList();
+    if (!quiet) toast('Lane ' + laneSel + ' · Layer records into it');
+  }
+
+  // Switch a lane to pattern p (from the next loop while it plays).
+  function setLanePattern(l, p) {
+    let t = state.take;
+    if (!t || !t.loop) return;
+    let from = lanePick(t, l);
+    if (from === p) return;
+    if (!t.pick) t.pick = [0, 0, 0, 0, 0];
+    t.pick[l - 1] = p;
+    laneSel = l;
+    laneAuto = false;
+    saveSoon();
+    renderLayers();
+    let had = t.events.some(function (e) { return layerOf(e) === l && patOf(e) === from; });
+    let when = loop.on ? ' from the next loop' : '';
+    if (!laneHits(t, l) && had) {
+      toast('Lane ' + l + ' · pattern ' + PATTERN_NAMES[p] + when + ' · empty, Layer records into it', '', 5000,
+        { label: 'Copy ' + PATTERN_NAMES[from], fn: function () { copyPattern(l, from, p); } });
+    } else {
+      toast('Lane ' + l + ' plays pattern ' + PATTERN_NAMES[p] + when);
+    }
+  }
+
+  function copyPattern(l, from, to) {
+    let t = state.take;
+    if (!t) return;
+    let src = t.events.filter(function (e) { return layerOf(e) === l && patOf(e) === from; });
+    let keep = t.events.filter(function (e) { return !(layerOf(e) === l && patOf(e) === to); });
+    if (keep.length + src.length > CONFIG.REC_MAX_EVENTS) { toast('That would be too many hits — clear a pattern first', 'warn'); return; }
+    pushHistory();
+    t.events = keep.concat(src.map(function (e) {
+      let c = { i: e.i, t: e.t, d: e.d };
+      if (l > 1) c.l = l;
+      if (to) c.p = to;
+      return c;
+    }));
+    afterTakeEdit(true);
+    toast('Copied ' + PATTERN_NAMES[from] + ' to ' + PATTERN_NAMES[to] + ' · change it, then keep a section', 'ok');
+  }
+
+  // The drum loop as a lane: add it, change its groove, mute it.
+  function addDrumLane(pattern) {
+    let t = state.take;
+    if (!t) return;
+    t.drums = { p: pattern || (DRUM_IDS.indexOf(groove.pattern) !== -1 ? groove.pattern : 'lofi'), bpm: metro.bpm, ph: 0 };
+    if (metro.swing !== 50) t.drums.sw = metro.swing;
+    t.dm = false;
+    if (loop.on && au.ctx) {
+      // In on the next loop, on the loop's grid.
+      let at = loop.startCtx + (loopCycleAt(au.ctx.currentTime) + 1) * loop.len;
+      groove.on = false;
+      clearInterval(metro.timer);
+      metro.timer = null;
+      startDrums({ at: at, step: 0, pattern: t.drums.p }).then(function (ok) { if (ok) groove.byReplay = true; });
+    }
+    saveLayeredBeat();
+    saveSoon();
+    renderLayers();
+    toast('Drums in' + (loop.on ? ' from the next loop' : '') + ' · ' + DRUM_NAMES[t.drums.p]);
+  }
+  function cycleDrumPattern() {
+    let t = state.take;
+    if (!t) return;
+    if (!t.drums) { addDrumLane(); return; }
+    let p = DRUM_IDS[(DRUM_IDS.indexOf(t.drums.p) + 1) % DRUM_IDS.length];
+    t.drums.p = p;
+    t.dm = false;
+    if (groove.on) { groove.pattern = p; renderDrums(); }
+    saveSoon();
+    renderLayerList();
+    toast('Drums · ' + DRUM_NAMES[p] + (loop.on ? ' from the next step' : ''));
+  }
+  function toggleDrumLane() {
+    let t = state.take;
+    if (!t) return;
+    if (!t.drums) { addDrumLane(); return; }
+    t.dm = !t.dm;
+    saveSoon();
+    renderLayerList();
+    toast(t.dm ? 'Drums out' : 'Drums back in');
+  }
+
+  /* Sections: keep what's playing as a numbered section, then build the song from them. */
+  function keepSection() {
+    let t = state.take;
+    if (activeKind !== 'au' || !t) return;
+    if (!t.loop) { toast('Tap Layer to loop it first — sections are made from the loop'); return; }
+    let c = liveCombo(t);
+    if (!comboEvents(t, c).length && !c.d) { toast('Nothing is playing to keep — unmute a lane'); return; }
+    t.sections = t.sections || [];
+    let same = -1;
+    t.sections.forEach(function (s, k) { if (same === -1 && sameCombo(s, c)) same = k; });
+    if (same !== -1) { t.cur = same; renderLayerList(); toast('That\'s section ' + (same + 1) + ' already · change a lane to make another'); return; }
+    if (t.sections.length >= SECTION_MAX) { toast('Eight sections is the most — delete one to keep another', 'warn'); return; }
+    pushHistory();
+    t.sections.push(c);
+    t.cur = t.sections.length - 1;
+    saveLayeredBeat();
+    saveSoon();
+    if (infoView !== 'layers') setInfoView('layers'); else renderLayerList();
+    let n = t.sections.length;
+    toast(n === 1 ? 'Kept section 1 · mute a lane or switch a pattern, then keep section 2'
+      : n === 2 ? 'Kept section 2 · Make it a song is ready' : 'Kept section ' + n, 'ok', 4000);
+  }
+
+  // Play a section: its patterns, mutes and drums become what's live.
+  function loadSection(k) {
+    let t = state.take;
+    if (!t || !t.sections || !t.sections[k]) return;
+    let s = t.sections[k];
+    t.pick = s.pk.slice();
+    t.muted = s.mu.slice();
+    if (s.d && t.drums) { t.drums.p = s.d; t.dm = false; if (groove.on) { groove.pattern = s.d; renderDrums(); } }
+    else if (t.drums) t.dm = true;
+    t.cur = k;
+    saveSoon();
+    if (!loop.on || loop.song) startLoop(false);
+    renderLayers();
+    toast('Section ' + (k + 1) + (loop.on ? ' from the next loop' : ''));
+  }
+  function stepSection(d) {
+    let t = state.take;
+    if (!t || !t.sections || !t.sections.length) { toast('No sections yet · ' + keepHint()); return; }
+    let n = t.sections.length;
+    let k = typeof t.cur === 'number' ? t.cur : -1;
+    loadSection(((k + d) % n + n) % n);
+  }
+  function deleteSection(k) {
+    let t = state.take;
+    if (!t || !t.sections || !t.sections[k]) return;
+    if (loop.song) stopReplay(true);
+    pushHistory();
+    t.sections.splice(k, 1);
+    if (t.song) {
+      t.song = t.song.filter(function (en) { return en.s !== k; }).map(function (en) {
+        return en.s > k ? Object.assign({}, en, { s: en.s - 1 }) : en;
+      });
+      if (!t.song.length) delete t.song;
+    }
+    if (!t.sections.length) delete t.sections;
+    if (typeof t.cur === 'number') t.cur = t.cur === k ? undefined : (t.cur > k ? t.cur - 1 : t.cur);
+    saveLayeredBeat();
+    saveSoon();
+    renderLayerList();
+    toast('Deleted section ' + (k + 1), '', 5000, { label: 'Undo', fn: undoTakeEdit });
+  }
+
+  // Make it a song: lay the sections out as a song (lazy module mods/song.js).
+  async function makeItASong() {
+    let t = state.take;
+    if (!t || !t.sections || t.sections.length < 2) { toast('Keep two sections first — say a verse and a hook'); return; }
+    let mod;
+    try { mod = await loadMod('song'); } catch (err) { toast("Couldn't load the song tools — check your connection", 'error'); return; }
+    let secs = t.sections.map(function (s) {
+      let lanes = {};
+      let ev = comboEvents(t, s);
+      ev.forEach(function (e) { lanes[layerOf(e)] = true; });
+      return { hits: ev.length, lanes: Object.keys(lanes).length, drums: !!s.d };
+    });
+    let res = mod.planSong(secs, loopBars(t));
+    pushHistory();
+    let introIdx = res.intro;
+    if (introIdx === -1) {
+      // No light section: the verse without its drums opens and closes the song.
+      let c = sectionCombo(t.sections[res.verse]);
+      c.d = '';
+      let same = -1;
+      t.sections.forEach(function (s, k) { if (same === -1 && sameCombo(s, c)) same = k; });
+      if (same !== -1) introIdx = same;
+      else if (t.sections.length < SECTION_MAX) { t.sections.push(c); introIdx = t.sections.length - 1; }
+      else introIdx = res.verse;
+    }
+    t.song = res.song.map(function (en) {
+      let o = { s: en.s === 'intro' ? introIdx : en.s, n: en.n };
+      if (en.x) o.x = 1;
+      return o;
+    }).slice(0, SONG_MAX);
+    saveLayeredBeat();
+    saveSoon();
+    if (infoView !== 'layers') setInfoView('layers'); else renderLayerList();
+    toast('Your song: intro, hook, verse, hook, verse, hook, outro · ' + songLength(t) + ' · playing it', 'ok', 5000);
+    playSong();
+  }
+  function songLength(t) {
+    let plan = songPlan(t);
+    if (!plan) return '0:00';
+    let s = Math.round(plan.total * t.loopMs / 1000);
+    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  }
+  function playSong() {
+    let t = state.take;
+    if (!t || !songPlan(t)) return;
+    if (loop.on && loop.song) { stopReplay(); renderRec(); return; }
+    startLoop(false, { song: true });
+  }
+  /* Record song: let the loop play and switch sections live (tap them, or ; and ');
+     each loop that plays is written down, and Stop turns the list into the song. */
+  function songRecNote(t, combo, cycle) {
+    let k = -1;
+    (t.sections || []).forEach(function (s, j) { if (k === -1 && sameCombo(s, combo)) k = j; });
+    if (k === -1) k = { combo: combo };
+    loop.songRec.push(k);
+    let at = loop.startCtx + cycle * loop.len;
+    loop.flash.push(setTimeout(function () { if (loop.songRec) renderLayersSoon(); }, Math.max(0, (at - au.ctx.currentTime) * 1000)));
+  }
+  function toggleSongRec() {
+    let t = state.take;
+    if (loop.songRec) { finishSongRec(); stopReplay(true); return; }
+    if (!t || !t.loop || !t.sections || !t.sections.length) { toast('Keep a section or two first, then record the song by switching between them'); return; }
+    if (loop.on && (loop.song || loop.overdub)) stopReplay(true);
+    if (!loop.on) startLoop(false);
+    if (!loop.on) return;
+    loop.songRec = [];
+    // The song starts with the next loop; loops already scheduled ahead play the take as it is now.
+    loop.songRecFrom = Math.max(0, loopCycleAt(au.ctx.currentTime) + 1);
+    for (let c = loop.songRecFrom; c <= loop.scheduled; c++) songRecNote(t, liveCombo(t), c);
+    toast('Recording the song · switch sections as it loops, then Stop', 'ok', 5000);
+    renderLayersSoon();
+  }
+  function finishSongRec() {
+    let t = state.take;
+    let log = loop.songRec || [];
+    loop.songRec = null;
+    // Only loops that started playing count.
+    let played = Math.max(0, Math.min(log.length, loopCycleAt(au.ctx.currentTime) - (loop.songRecFrom || 0) + 1));
+    log = log.slice(0, Math.max(1, played));
+    if (!t || !log.length) { renderLayersSoon(); return; }
+    pushHistory();
+    // A loop that matched no section becomes one, while there is room.
+    log = log.map(function (k) {
+      if (typeof k === 'number') return k;
+      let j = -1;
+      (t.sections || []).forEach(function (s, x) { if (j === -1 && sameCombo(s, k.combo)) j = x; });
+      if (j === -1 && t.sections.length < SECTION_MAX) { t.sections.push(sectionCombo(k.combo)); j = t.sections.length - 1; }
+      return j;
+    }).filter(function (k) { return k >= 0; });
+    let song = [];
+    log.forEach(function (k) {
+      let last = song[song.length - 1];
+      if (last && last.s === k && last.n < 16) last.n++;
+      else song.push({ s: k, n: 1 });
+    });
+    song = song.slice(0, SONG_MAX);
+    if (!song.length) { takeHistory.pop(); renderLayersSoon(); return; }
+    t.song = song;
+    saveLayeredBeat();
+    saveSoon();
+    let loops = song.reduce(function (a, en) { return a + en.n; }, 0);
+    toast('Song recorded · ' + loops + (loops === 1 ? ' loop' : ' loops') + ' in ' + song.length + (song.length === 1 ? ' part' : ' parts'), 'ok', 4000, { label: 'Play it', fn: playSong });
+    renderLayersSoon();
+  }
+  function songAdd() {
+    let t = state.take;
+    if (!t || !t.sections || !t.sections.length) return;
+    if (t.song && t.song.length >= SONG_MAX) { toast('That song is as long as it gets', 'warn'); return; }
+    let k = typeof t.cur === 'number' && t.sections[t.cur] ? t.cur : t.sections.length - 1;
+    pushHistory();
+    t.song = (t.song || []).concat([{ s: k, n: Math.max(1, Math.round(4 / Math.max(0.25, loopBars(t)))) }]);
+    saveLayeredBeat();
+    saveSoon();
+    renderLayerList();
+  }
+  function songCycleN(j) {
+    let t = state.take;
+    if (!t || !t.song || !t.song[j]) return;
+    if (loop.song) stopReplay(true);
+    let n = t.song[j].n;
+    let k = SONG_NS.indexOf(n);
+    t.song[j].n = SONG_NS[(k + 1) % SONG_NS.length];
+    saveLayeredBeat();
+    saveSoon();
+    renderLayerList();
+  }
+  function songRemove(j) {
+    let t = state.take;
+    if (!t || !t.song || !t.song[j]) return;
+    if (loop.song) stopReplay(true);
+    pushHistory();
+    t.song.splice(j, 1);
+    if (!t.song.length) delete t.song;
+    saveLayeredBeat();
+    saveSoon();
+    renderLayerList();
+  }
+  function songMove(j, d) {
+    let t = state.take;
+    if (!t || !t.song || !t.song[j] || !t.song[j + d]) return;
+    if (loop.song) stopReplay(true);
+    let a = t.song[j];
+    t.song[j] = t.song[j + d];
+    t.song[j + d] = a;
+    saveLayeredBeat();
+    saveSoon();
+    renderLayerList();
+  }
+
+  // Keys for lanes while a samppl of your own sound is on the keys:
+  //   /       Layer / Done          [ ]   previous / next lane
+  //   , .     lane's pattern        ; '   previous / next section
+  //   \       mute the lane         Enter (while it loops) keep a section
+  function laneKey(event) {
+    let t = state.take;
+    if (activeKind !== 'au' || !t || rec.status !== 'idle') return false;
+    let c = event.code;
+    if (['Slash', 'BracketLeft', 'BracketRight', 'Comma', 'Period', 'Semicolon', 'Quote', 'Backslash'].indexOf(c) === -1) return false;
+    event.preventDefault();
+    if (event.repeat) return true;
+    if (c === 'Slash') { toggleLayer(); return true; }
+    if (!t.loop) { toast('Tap Layer (or /) to loop it first'); return true; }
+    if (c === 'BracketLeft' || c === 'BracketRight') selectLane(laneSel + (c === 'BracketLeft' ? -1 : 1));
+    else if (c === 'Comma' || c === 'Period') setLanePattern(laneSel, (lanePick(t, laneSel) + (c === 'Comma' ? 3 : 1)) % 4);
+    else if (c === 'Semicolon' || c === 'Quote') stepSection(c === 'Semicolon' ? -1 : 1);
+    else if (c === 'Backslash') {
+      toggleMuteLayer(laneSel);
+      toast('Lane ' + laneSel + (takeMuted(t).indexOf(laneSel) !== -1 ? ' muted' : ' back in') + (loop.on ? ' from the next loop' : ''));
+    }
+    return true;
+  }
+
+  /* ---------- the build as plain strings (local saves, saved samppls, share links) ----------
+     lp loop ms · pe pattern per hit · pk pattern per lane · lm muted lanes ·
+     dm drums muted · sc sections ("01-00l": pattern per lane or - for muted,
+     then the drums: b/l/t/h or 0) · sg song ("1:4,2:8!": section:loops, ! drops
+     the drums on the last bar). */
+  const SC_RE = /^[0-3-]{5}[0blth](\.[0-3-]{5}[0blth]){0,7}$/;
+  const SG_RE = /^[1-8]:\d{1,2}!?(,[1-8]:\d{1,2}!?){0,23}$/;
+  function isStructured(t) {
+    return !!(t && t.loop && t.loopMs && ((t.sections && t.sections.length) || (t.song && t.song.length) ||
+      (t.pick && t.pick.some(Boolean)) || t.dm || t.events.some(function (e) { return e.p; })));
+  }
+  function sectionCode(s) {
+    let out = '';
+    for (let k = 0; k < LANE_MAX; k++) out += s.mu.indexOf(k + 1) !== -1 ? '-' : String(s.pk[k] || 0);
+    return out + (s.d ? DRUM_CODES[s.d] || '0' : '0');
+  }
+  function parseSection(code) {
+    let pk = [], mu = [];
+    for (let k = 0; k < LANE_MAX; k++) {
+      let ch = code.charAt(k);
+      if (ch === '-') { mu.push(k + 1); pk.push(0); } else pk.push(Number(ch));
+    }
+    return { pk: pk, mu: mu, d: DRUM_BY_CODE[code.charAt(5)] || '' };
+  }
+  function takeStructure(t) {
+    let o = {};
+    if (!t || !t.loop || !t.loopMs) return o;
+    o.lp = Math.round(t.loopMs);
+    if (t.events.some(function (e) { return e.p; })) o.pe = t.events.map(function (e) { return String(patOf(e)); }).join('');
+    if (t.pick && t.pick.some(Boolean)) o.pk = [0, 1, 2, 3, 4].map(function (k) { return t.pick[k] || 0; }).join('');
+    let m = takeMuted(t).filter(function (l) { return l >= 1 && l <= 9; });
+    if (m.length) o.lm = m.join('');
+    if (t.dm) o.dm = 1;
+    if (t.sections && t.sections.length) o.sc = t.sections.map(sectionCode).join('.');
+    if (t.song && t.song.length) o.sg = t.song.map(function (en) { return (en.s + 1) + ':' + en.n + (en.x ? '!' : ''); }).join(',');
+    return o;
+  }
+  // Read it back onto a take whose hits (and lanes) are already decoded. Anything malformed is skipped.
+  function applyStructure(t, raw) {
+    if (!t || !raw || typeof raw !== 'object') return;
+    let lp = Number(raw.lp);
+    if (lp >= 250 && lp <= CONFIG.REC_MAX_MS) { t.loop = true; t.loopMs = Math.round(lp); t.ms = t.loopMs; }
+    if (typeof raw.pe === 'string' && raw.pe.length === t.events.length && /^[0-3]+$/.test(raw.pe)) {
+      t.events.forEach(function (e, k) { let p = Number(raw.pe.charAt(k)); if (p) e.p = p; else delete e.p; });
+    }
+    if (typeof raw.pk === 'string' && /^[0-3]{5}$/.test(raw.pk)) t.pick = raw.pk.split('').map(Number);
+    if (typeof raw.lm === 'string' && /^[1-9]{1,9}$/.test(raw.lm)) {
+      t.muted = raw.lm.split('').map(Number).filter(function (l, k, a) { return a.indexOf(l) === k; });
+    }
+    if (raw.dm === 1) t.dm = true;
+    if (typeof raw.sc === 'string' && SC_RE.test(raw.sc)) t.sections = raw.sc.split('.').slice(0, SECTION_MAX).map(parseSection);
+    if (t.sections && typeof raw.sg === 'string' && SG_RE.test(raw.sg)) {
+      let song = raw.sg.split(',').map(function (part) {
+        let m = /^(\d):(\d{1,2})(!?)$/.exec(part);
+        let en = { s: Number(m[1]) - 1, n: clamp(Number(m[2]), 1, 16) };
+        if (m[3]) en.x = 1;
+        return en;
+      }).filter(function (en) { return en.s < t.sections.length; }).slice(0, SONG_MAX);
+      if (song.length) t.song = song;
+    }
+    t.layers = layerCount(t);
+  }
+  function laneString(events) { return events.map(function (e) { return Math.min(35, layerOf(e)).toString(36); }).join(''); }
+  // What a saved samppl keeps of the build (its hits are stored unrepeated).
+  function beatStruct(t) {
+    if (!isStructured(t)) return null;
+    let st = takeStructure(t);
+    if (layerCount(t) > 1) st.le = laneString(t.events);
+    if (t.drums && t.drums.p) st.dr = { p: t.drums.p, bpm: t.drums.bpm, ph: t.drums.ph || 0, sw: t.drums.sw };
+    return st;
+  }
+  function applyBeatStruct(t, st) {
+    if (!t || !st || typeof st !== 'object') return;
+    if (typeof st.le === 'string' && st.le.length === t.events.length && /^[1-9a-z]+$/.test(st.le)) {
+      t.events.forEach(function (e, k) { let l = parseInt(st.le.charAt(k), 36); if (l > 1) e.l = l; });
+    }
+    let d = st.dr;
+    if (d && DRUM_IDS.indexOf(d.p) !== -1 && Number(d.bpm) >= 40 && Number(d.bpm) <= 240) {
+      t.drums = { p: d.p, bpm: Number(d.bpm), ph: clamp(Number(d.ph) || 0, 0, 15.999) };
+      if (SWING_STEPS.indexOf(d.sw) > 0) t.drums.sw = d.sw;
+    }
+    applyStructure(t, st);
+  }
+
+  /* ---------- rendering a build (Print, Trackouts, the song's MIDI) ---------- */
+
+  // Everything a key needs to sound as it does here: which sound, where, Tape, Reverse, Trim, ring.
+  function keyVoiceSpec(i) {
+    let ex = extraOf(i);
+    let buffer = ex ? ex.buffer : au.buffer;
+    if (!buffer) return null;
+    let dur = buffer.duration;
+    let offset = clamp((ex ? ex.times[i] : state.times[i]) || 0, 0, Math.max(0, dur - 0.02));
+    let fx = kfx(i);
+    let s = { buffer: buffer, offset: offset, rate: fx && fx.st ? Math.pow(2, fx.st / 12) : 1, rev: false, chop: 0,
+      playBuf: buffer, playOff: offset, trim: fx && fx.len ? fx.len : 0, ring: !!(fx && fx.ring), cap: 0 };
+    if (fx && fx.rev) {
+      // Backwards: play the chop from its end to its start.
+      s.rev = true;
+      s.chop = Math.max(0.03, Math.min(kfChopLen(i), dur - offset));
+      s.playBuf = reversedOf(buffer);
+      s.playOff = Math.max(0, dur - (offset + s.chop));
+      s.trim = s.chop;
+    }
+    let caps = ex ? ex.caps : au.caps;
+    if (caps && caps[i]) s.cap = caps[i];
+    if (fx && fx.sx) {
+      // Stretched: the chop, made longer or shorter at the same pitch, ready in the cache
+      // (made the moment it's set or loaded; until then the key plays as it was).
+      let st = stretchFor(i, s);
+      if (st) { s.playBuf = st; s.playOff = 0; s.trim = st.duration; s.cap = 0; s.sx = fx.sx; }
+    }
+    return s;
+  }
+
+  // A key's chop as it plays before Stretch: which buffer, from where, how long.
+  function stretchSrc(i, s) {
+    let len = Math.min(chopLenOf(i), s.playBuf.duration - s.playOff, 9.9);
+    return len >= 0.05 ? { buf: s.playBuf, off: s.playOff, len: len } : null;
+  }
+  // How long a key sounds before Stretch: Reverse plays its chop; else it stops at its trim
+  // or where its note ends (a starter note, a recording), whichever comes first; else at the next key.
+  // A key you've given its own end (or stretched) owns its length: it plays to that end
+  // whatever the Sound setting, and letting go doesn't cut it. Others follow Sound
+  // (Hold, ¼s…2s), and the map shows them reaching the next key.
+  function chopLenOf(i) {
+    let f = kfx(i);
+    let own = kfOwnKey(i);
+    let cap = 0;
+    if (own) {
+      let ex = extraOf(i);
+      let caps = ex ? ex.caps : au.caps;
+      cap = (caps && caps[i]) || 0;
+      if (f && f.rev) return kfChopLen(i);
+    }
+    let len = (f && f.len) || (keyOwnsLen(i) ? 0 : state.length) || cap || kfChopLen(i);
+    return cap ? Math.min(len, cap) : len;
+  }
+  function keyOwnsLen(i) {
+    let f = kfx(i);
+    return !!(f && (f.len || (f.sx && kfOwnKey(i))));
+  }
+  // Stretched chops, kept per sound while it lives: "offset|len|stretch" -> AudioBuffer.
+  const stretchCache = new WeakMap();
+  const stretchJobs = {};
+  function stretchKeyOf(src, sx) { return round(src.off, 3) + '|' + round(src.len, 3) + '|' + sx; }
+  function stretchFor(i, s) {
+    let f = kfx(i);
+    let src = stretchSrc(i, s);
+    if (!f || !f.sx || !src) return null;
+    let m = stretchCache.get(src.buf);
+    let hit = m && m.get(stretchKeyOf(src, f.sx));
+    if (!hit) makeStretch(i);
+    return hit || null;
+  }
+  // Renders key i's stretch into the cache (no-op if it's there). Resolves when ready.
+  function makeStretch(i) {
+    let f = kfx(i);
+    if (!f || !f.sx) return Promise.resolve(false);
+    let sx = f.sx;
+    let save = state.keyFx[i];
+    state.keyFx[i] = Object.assign({}, f, { sx: 0 });
+    let s = keyVoiceSpec(i);
+    state.keyFx[i] = save;
+    let src = s && stretchSrc(i, s);
+    if (!src) return Promise.resolve(false);
+    let m = stretchCache.get(src.buf);
+    if (!m) { m = new Map(); stretchCache.set(src.buf, m); }
+    let k = stretchKeyOf(src, sx);
+    if (m.has(k)) return Promise.resolve(true);
+    let jk = i + ':' + k;
+    if (stretchJobs[jk]) return stretchJobs[jk];
+    stretchJobs[jk] = loadMod('fx').then(function (fxm) {
+      let b = src.buf, sr = b.sampleRate;
+      let a = Math.floor(src.off * sr), n = Math.floor(src.len * sr);
+      let ch = Math.min(2, b.numberOfChannels);
+      let outs = [];
+      for (let c = 0; c < ch; c++) {
+        let d = b.getChannelData(c).subarray(a, a + n);
+        outs.push(fxm.stretchMono(d, sr, Math.min(sx, 9.95 / src.len)));
+      }
+      let len = outs[0].length;
+      let fo = Math.min(len, Math.round(0.015 * sr));
+      let out = new AudioBuffer({ numberOfChannels: ch, length: len, sampleRate: sr });
+      outs.forEach(function (o, c) {
+        for (let j = 0; j < fo; j++) o[len - 1 - j] *= j / fo;
+        out.getChannelData(c).set(o.subarray(0, len));
+      });
+      if (m.size > 48) m.delete(m.keys().next().value);
+      m.set(k, out);
+      return true;
+    }).catch(function () { return false; }).finally(function () { delete stretchJobs[jk]; });
+    return stretchJobs[jk];
+  }
+  // After a sound or its key settings load: get every stretched key ready.
+  function warmStretches() {
+    if (!state.keyFx) return;
+    for (let i = 0; i < 36; i++) { let f = kfx(i); if (f && f.sx && kfOwnKey(i)) makeStretch(i); }
+  }
+
+  // The loop (repeated to at least minSec) or the whole song, from 0 s: every hit and drum step.
+  function compileArrangement(t, useSong, minSec) {
+    let len = t.loopMs / 1000;
+    let plan = useSong ? songPlan(t) : null;
+    let cycles = plan ? plan.total : Math.max(1, Math.ceil((minSec || 0) / len - 1e-6));
+    let bpm = (t.drums && t.drums.bpm) || metro.bpm || 100;
+    let sixteenth = 60 / bpm / 4;
+    let hits = [];
+    for (let c = 0; c < cycles; c++) {
+      let combo = comboAtCycle(t, plan, c);
+      if (!combo) break;
+      comboEvents(t, combo).forEach(function (e) {
+        if (e.t >= t.loopMs) return;
+        let d = Math.max(CONFIG.MIN_SOUND_MS, Math.max(30, Math.min(e.d || 120, t.loopMs + 60)));
+        hits.push({ i: e.i, l: layerOf(e), at: c * len + e.t / 1000, d: d / 1000 });
+      });
+    }
+    hits.sort(function (a, b) { return a.at - b.at; });
+    let total = cycles * len;
+    let drums = [];
+    if (t.drums && DRUM_IDS.indexOf(t.drums.p) !== -1) {
+      let ph = t.drums.ph || 0;
+      let first = Math.ceil(ph - 1e-6);
+      let at0 = (first - ph) * sixteenth;
+      for (let n = 0; ; n++) {
+        let at = at0 + n * sixteenth;
+        if (at >= total - 1e-6) break;
+        let pid = drumPidAt(t, plan, at, len);
+        if (pid) drums.push({ at: at, step: (first + n) % 16, pid: pid });
+      }
+    }
+    let sw = t.drums && SWING_STEPS.indexOf(t.drums.sw) > 0 ? 2 * t.drums.sw / 100 - 1 : undefined;
+    return { total: total, cycles: cycles, hits: hits, drums: drums, bpm: bpm, sixteenth: sixteenth, swing: sw, song: !!plan };
+  }
+
+  function renderOpts(arr, grooveMod) {
+    let spec = {};
+    arr.hits.forEach(function (h) { if (!spec[h.i]) spec[h.i] = keyVoiceSpec(h.i); });
+    return { hits: arr.hits, drums: grooveMod ? arr.drums : [], spec: spec, groove: grooveMod, drumVol: groove.vol,
+      sixteenth: arr.sixteenth, swing: arr.swing, sr: 44100,
+      fx: shape.mod && !shape.mod.isFlat(state.fx) ? state.fx : null, fxBuild: shape.mod ? shape.mod.buildChain : null };
+  }
+
+  // Print: the loop as it plays now becomes a new sound, chopped onto the keys.
+  // This samppl stays in My samppls. The song never leaves; sounds you own do.
+  async function printLoop() {
+    let t = state.take;
+    if (activeKind !== 'au' || !t || !t.loop) { toast('Print works on a looped samppl of your own sound — tap Layer first'); return; }
+    let arr = compileArrangement(t, false, 2);
+    if (!arr.hits.length && !arr.drums.length) { toast('Nothing is playing to print — unmute a lane'); return; }
+    stopReplay(true);
+    toast('Printing…', '', 20000);
+    let mods;
+    try { mods = await Promise.all([loadMod('song'), arr.drums.length ? loadMod('groove') : null]); }
+    catch (err) { toast("Couldn't load the print tools — check your connection", 'error'); return; }
+    let buf;
+    try {
+      buf = await mods[0].renderTimeline(Object.assign(renderOpts(arr, mods[1]), { len: arr.total, limit: true }));
+    } catch (err) { toast("Couldn't print — try again", 'error'); return; }
+    let title = 'Print · ' + (songOnly(state.title) || state.title || 'samppl');
+    let bytes = mods[0].encodeWav(buf, { title: title, bpm: arr.bpm });
+    // Keep this build in My samppls before the keys change.
+    saveLayeredBeat();
+    let blob = new Blob([bytes], { type: 'audio/wav' });
+    let ok = await auOpen(bytes.buffer.slice(0), { id: newLocalId(), title: title.slice(0, 120), origin: 'file', blob: blob, mime: 'audio/wav', bpm: Math.round(arr.bpm) });
+    if (ok) toast('Printed to a new sound · the build you printed is in My samppls', 'ok', 5000, { label: 'Open', fn: function () { openBeats('beats'); } });
+  }
+
+  // Trackouts: one WAV per lane plus the drums and the mix, all the same length
+  // from bar 1, the lanes as MIDI, and a note of what's what. One zip.
+  async function exportTrackouts() {
+    let t = state.take;
+    if (activeKind !== 'au' || !t || !t.loop) { toast('Trackouts work on a looped samppl of your own sound — tap Layer first'); return; }
+    let useSong = !!songPlan(t);
+    let arr = compileArrangement(t, useSong, 16);
+    if (arr.total > 360) { toast('Trackouts go up to 6 minutes — shorten the song', 'warn'); return; }
+    if (!arr.hits.length && !arr.drums.length) { toast('Nothing to export — unmute a lane'); return; }
+    stopReplay(true);
+    let mods;
+    try { mods = await Promise.all([loadMod('song'), loadMod('midi'), arr.drums.length ? loadMod('groove') : null]); }
+    catch (err) { toast("Couldn't load the export tools — check your connection", 'error'); return; }
+    let song = mods[0];
+    let base = fileTitle().replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'samppl';
+    let tempo = Math.round(arr.bpm) + ' bpm';
+    let lanes = [];
+    arr.hits.forEach(function (h) { if (lanes.indexOf(h.l) === -1) lanes.push(h.l); });
+    lanes.sort(function (a, b) { return a - b; });
+    let jobs = [{ name: '00 Mix', only: null, limit: true }];
+    lanes.forEach(function (l, k) { jobs.push({ name: String(k + 1).padStart(2, '0') + ' Lane ' + l + ' ' + (LANE_NAMES[(l - 1) % LANE_NAMES.length]), only: l }); });
+    if (arr.drums.length) jobs.push({ name: String(lanes.length + 1).padStart(2, '0') + ' Drums ' + DRUM_NAMES[t.drums.p], only: 'drums' });
+    let opts = renderOpts(arr, mods[2]);
+    let len = arr.total + 2;              // room for the last sounds to ring out
+    let files = [];
+    try {
+      for (let k = 0; k < jobs.length; k++) {
+        toast('Rendering ' + (k + 1) + ' of ' + jobs.length + ' · ' + jobs[k].name.slice(3), '', 60000);
+        let buf = await song.renderTimeline(Object.assign({}, opts, { len: len, limit: !!jobs[k].limit, only: jobs[k].only }));
+        files.push({ name: jobs[k].name + ' - ' + base + ' ' + tempo + '.wav', data: song.encodeWav(buf, { title: jobs[k].name.slice(3) + ' - ' + base, bpm: arr.bpm }) });
+      }
+    } catch (err) { toast("Couldn't render the trackouts — try again", 'error'); return; }
+    let midiTake = { events: arr.hits.map(function (h) { let e = { i: h.i, t: Math.round(h.at * 1000), d: Math.round(h.d * 1000) }; if (h.l > 1) e.l = h.l; return e; }), ms: Math.round(arr.total * 1000) };
+    files.push({ name: base + ' - lanes ' + tempo + '.mid', data: mods[1].takeToMidi(midiTake, { bpm: arr.bpm }) });
+    files.push({ name: 'README.txt', data: new TextEncoder().encode(trackoutNotes(t, arr, base, lanes, jobs)) });
+    let zip = song.zipStore(files);
+    downloadBlob(zip, 'samppl - ' + base + ' - trackouts.zip');
+    toast('Trackouts saved · drop the WAVs in at bar 1, ' + tempo, 'ok', 6000);
+  }
+
+  function trackoutNotes(t, arr, base, lanes, jobs) {
+    let lines = [];
+    lines.push(base + ' · trackouts from samppl');
+    lines.push('');
+    lines.push('Tempo: ' + Math.round(arr.bpm * 10) / 10 + ' bpm' + (t.drums && t.drums.sw ? ' · swing ' + t.drums.sw + '%' : ''));
+    lines.push('Length: ' + (arr.song ? 'the song, ' : 'the loop, ') + arr.cycles + ' loops of ' + Math.round(loopBars(t) * 100) / 100 + ' bars (' + (Math.round(arr.total * 10) / 10) + ' s), plus 2 s for the last sounds to ring out');
+    lines.push('Every WAV starts at bar 1 and is the same length: drop them all in at the start.');
+    lines.push('');
+    lines.push('Files:');
+    jobs.forEach(function (j) { lines.push('  ' + j.name + (j.only === null ? ' (everything, as heard in samppl)' : '')); });
+    lines.push('  ' + base + ' - lanes ' + Math.round(arr.bpm) + ' bpm.mid (one track per lane; key 1 = C3, upward in keyboard order)');
+    lines.push('');
+    lines.push('Sounds:');
+    lines.push('  Main: ' + (state.title || 'your sound') + (state.videoId === STARTER_ID ? ' (samppl starter kit, free to use)' : ' (your own sound)'));
+    extras.forEach(function (x, k) { lines.push('  Extra ' + (k + 1) + ': ' + (x.title || 'your sound')); });
+    if (t.drums && arr.drums.length) lines.push('  Drums: samppl ' + DRUM_NAMES[t.drums.p] + ' kit (synthesised, free to use)');
+    if (arr.song) {
+      lines.push('');
+      lines.push('Song: ' + t.song.map(function (en) { return 'section ' + (en.s + 1) + ' ×' + en.n; }).join(' → '));
+    }
+    lines.push('');
+    lines.push('Clear any samples you didn\'t make before you release music. Made on samppl.space');
+    return lines.join('\r\n');
+  }
+
+  // Undo for edits made here (passes, roll moves, deletes, patterns, sections, the song).
   let takeHistory = [];
   function snapTake(t) {
     let s = Object.assign({}, t);
-    s.events = t.events.map(function (e) { let c = { i: e.i, t: e.t, d: e.d }; if (e.l) c.l = e.l; return c; });
+    s.events = t.events.map(function (e) { let c = { i: e.i, t: e.t, d: e.d }; if (e.l) c.l = e.l; if (e.p) c.p = e.p; return c; });
     s.muted = takeMuted(t).slice();
+    if (t.pick) s.pick = t.pick.slice();
+    if (t.drums) s.drums = Object.assign({}, t.drums);
+    if (t.sections) s.sections = t.sections.map(sectionCombo);
+    if (t.song) s.song = t.song.map(function (en) { return Object.assign({}, en); });
     return s;
   }
   function pushHistory() {
@@ -4197,26 +5429,24 @@
     if (takeHistory.length > 40) takeHistory.shift();
   }
   function undoTakeEdit() {
+    if (loop.on && loop.overdub) {
+      // Undo during a pass: a pass with nothing in it is just cancelled.
+      let empty = !loop.added;
+      finishPass(true);
+      if (empty) { toast('Pass cancelled'); return; }
+    }
     let s = takeHistory.pop();
     if (!s) { toast('Nothing to undo'); return; }
-    if (loop.on && loop.overdub) { stopLoop(); }
+    if (loop.song) stopReplay(true);
     state.take = s;
     afterTakeEdit(true);
     if (state.take) setInfoView('layers');
     toast('Undone');
   }
 
-  // Drop layers left with no hits and number the rest 1, 2, 3… again.
+  // Lanes keep their numbers (and colours): a lane left empty is just empty.
   function compactLayers(t) {
-    if (loop.on && loop.overdub) return;          // the live layer keeps its number until Done
-    let present = [];
-    t.events.forEach(function (e) { let l = layerOf(e); if (present.indexOf(l) === -1) present.push(l); });
-    present.sort(function (a, b) { return a - b; });
-    let map = {};
-    present.forEach(function (l, k) { map[l] = k + 1; });
-    t.events.forEach(function (e) { let n = map[layerOf(e)]; if (n === 1) delete e.l; else e.l = n; });
-    t.muted = takeMuted(t).filter(function (l) { return map[l]; }).map(function (l) { return map[l]; });
-    t.layers = Math.max(1, present.length);
+    t.layers = Math.max(1, layerCount(Object.assign({}, t, { layers: 1 })));
   }
 
   function afterTakeEdit(final) {
@@ -4240,15 +5470,18 @@
     renderLayers();
   }
 
+  // Clear what a lane plays now (its current pattern; the others stay).
   function deleteLayer(n) {
     let t = state.take;
     if (!t) return;
-    if (loop.on && loop.overdub) { stopLoop(); renderRec(); }
+    if (loop.on && loop.overdub) finishPass(true);
+    let p = lanePick(t, n);
+    let others = t.events.some(function (e) { return layerOf(e) === n && patOf(e) !== p; });
     pushHistory();
-    t.events = t.events.filter(function (e) { return layerOf(e) !== n; });
-    t.muted = takeMuted(t).filter(function (l) { return l !== n; });
+    t.events = t.events.filter(function (e) { return !(layerOf(e) === n && patOf(e) === p); });
+    if (!others) t.muted = takeMuted(t).filter(function (l) { return l !== n; });
     afterTakeEdit(true);
-    if (state.take) toast('Deleted layer ' + n, '', 5000, { label: 'Undo', fn: undoTakeEdit });
+    if (state.take) toast('Cleared lane ' + n + (others || p ? ' · pattern ' + PATTERN_NAMES[p] : ''), '', 5000, { label: 'Undo', fn: undoTakeEdit });
   }
 
   function toggleMuteLayer(n) {
@@ -4358,6 +5591,18 @@
   const ICO_MUTE = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l3.5 -4.5a.8 .8 0 0 1 1.5 .5v14a.8 .8 0 0 1 -1.5 .5l-3.5 -4.5"/><path d="M16 10l4 4m0 -4l-4 4"/></svg>';
   const ICO_TRASH = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l16 0"/><path d="M10 11l0 6"/><path d="M14 11l0 6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"/><path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3"/></svg>';
 
+  function lyBtn(act, cls, text, attrs) {
+    let b = document.createElement('button');
+    b.type = 'button';
+    b.className = cls;
+    b.setAttribute('data-act', act);
+    if (text) b.textContent = text;
+    Object.keys(attrs || {}).forEach(function (k) { b.setAttribute(k, attrs[k]); });
+    return b;
+  }
+  function lyRow(cls) { let r = document.createElement('div'); r.className = 'ly-row ' + cls; return r; }
+
+  /* The Lanes panel: a row of lanes (and the drums), the sections you kept, the song. */
   function renderLayerList() {
     let t = state.take;
     let list = dom.lyList;
@@ -4365,46 +5610,119 @@
     if (!t) return;
     let muted = takeMuted(t);
     let live = loop.on && loop.overdub ? loop.layer : 0;
-    let n = Math.max(layerCount(t), live);
-    for (let l = 1; l <= n; l++) {
-      let hits = t.events.filter(function (e) { return layerOf(e) === l; });
-      if (!hits.length && l !== live) continue;
+    let looped = !!t.loop && activeKind === 'au';
+
+    // Lanes.
+    let lanesRow = lyRow('ly-lanes');
+    let shown = 0;
+    let top = Math.max(layerCount(t), live, laneAuto ? 0 : laneSel);
+    for (let l = 1; l <= top; l++) {
+      let any = t.events.some(function (e) { return layerOf(e) === l; });
+      if (!any && l !== live && (laneAuto || l !== laneSel)) continue;
+      shown++;
+      let p = lanePick(t, l);
+      let hits = t.events.filter(function (e) { return layerOf(e) === l && patOf(e) === p; });
       let keys = [];
       hits.forEach(function (e) { let k = keyLabel(e.i); if (keys.indexOf(k) === -1) keys.push(k); });
       let isMuted = muted.indexOf(l) !== -1;
       let chip = document.createElement('div');
-      chip.className = 'ly-chip' + (isMuted ? ' is-muted' : '') + (l === live ? ' is-live' : '');
+      chip.className = 'ly-chip' + (isMuted ? ' is-muted' : '') + (l === live ? ' is-live' : '') + (looped && !laneAuto && l === laneSel && l !== live ? ' is-sel' : '');
       chip.setAttribute('data-l', String(l));
       chip.style.setProperty('--c', layerColor(l));
-      let pick = document.createElement('button');
-      pick.type = 'button';
-      pick.className = 'ly-pick';
-      pick.setAttribute('data-act', 'pick');
-      pick.setAttribute('data-tip', l === live ? 'Recording this layer now' : 'Select its hits (keys ' + keys.slice(0, 8).join(' ') + ')');
+      let pick = lyBtn('pick', 'ly-pick', '', {
+        'data-tip': l === live ? 'Recording into this lane now' : (looped ? 'Layer records into this lane' : 'Select its hits') + (keys.length ? ' · keys ' + keys.slice(0, 8).join(' ') : '')
+      });
       pick.innerHTML = '<span class="ly-dot" aria-hidden="true"></span><span class="ly-name"></span><span class="ly-n"></span>';
-      pick.querySelector('.ly-name').textContent = 'Layer ' + l;
+      pick.querySelector('.ly-name').textContent = 'Lane ' + l;
       pick.querySelector('.ly-n').textContent = l === live ? 'rec' : String(hits.length);
       chip.appendChild(pick);
-      if (l !== live) {
-        let mute = document.createElement('button');
-        mute.type = 'button';
-        mute.className = 'ly-ico';
-        mute.setAttribute('data-act', 'mute');
-        mute.setAttribute('aria-pressed', String(isMuted));
-        mute.setAttribute('aria-label', (isMuted ? 'Unmute' : 'Mute') + ' layer ' + l);
-        mute.setAttribute('data-tip', isMuted ? 'Unmute' : 'Mute');
-        mute.innerHTML = isMuted ? ICO_MUTE : ICO_VOL;
-        let del = document.createElement('button');
-        del.type = 'button';
-        del.className = 'ly-ico ly-del';
-        del.setAttribute('data-act', 'del');
-        del.setAttribute('aria-label', 'Delete layer ' + l);
-        del.setAttribute('data-tip', 'Delete layer');
-        del.innerHTML = ICO_TRASH;
-        chip.appendChild(mute);
-        chip.appendChild(del);
+      if (looped && l <= LANE_MAX) {
+        let pat = lyBtn('pat', 'ly-pat' + (p ? ' is-on' : ''), PATTERN_NAMES[p], {
+          'aria-label': 'Lane ' + l + ' plays pattern ' + PATTERN_NAMES[p] + ', switch to ' + PATTERN_NAMES[(p + 1) % 4],
+          'data-tip': 'Pattern ' + PATTERN_NAMES[p] + ' · tap for ' + PATTERN_NAMES[(p + 1) % 4] + (IS_TOUCH ? '' : ' · , and .')
+        });
+        chip.appendChild(pat);
       }
-      list.appendChild(chip);
+      if (l !== live) {
+        let mute = lyBtn('mute', 'ly-ico', '', { 'aria-pressed': String(isMuted), 'aria-label': (isMuted ? 'Unmute' : 'Mute') + ' lane ' + l, 'data-tip': isMuted ? 'Unmute' : 'Mute' });
+        mute.innerHTML = isMuted ? ICO_MUTE : ICO_VOL;
+        chip.appendChild(mute);
+        if (hits.length) {
+          let del = lyBtn('del', 'ly-ico ly-del', '', { 'aria-label': 'Clear lane ' + l + (p ? ' pattern ' + PATTERN_NAMES[p] : ''), 'data-tip': 'Clear this lane' + (p ? '’s pattern ' + PATTERN_NAMES[p] : '') });
+          del.innerHTML = ICO_TRASH;
+          chip.appendChild(del);
+        }
+      }
+      lanesRow.appendChild(chip);
+    }
+    if (looped) {
+      // The drums: the orange lane. Tap the name for the next groove.
+      let d = t.drums;
+      let chip = document.createElement('div');
+      chip.className = 'ly-chip ly-drums' + (!d || t.dm ? ' is-muted' : '');
+      chip.style.setProperty('--c', 'var(--pop-orange)');
+      let name = lyBtn('dpat', 'ly-pick', '', { 'data-tip': d ? 'Next groove' : 'Add the drums' });
+      name.innerHTML = '<span class="ly-dot" aria-hidden="true"></span><span class="ly-name"></span>';
+      name.querySelector('.ly-name').textContent = d ? 'Drums · ' + DRUM_NAMES[d.p] : '+ Drums';
+      chip.appendChild(name);
+      if (d) {
+        let mute = lyBtn('dmute', 'ly-ico', '', { 'aria-pressed': String(!!t.dm), 'aria-label': (t.dm ? 'Unmute' : 'Mute') + ' the drums', 'data-tip': t.dm ? 'Unmute' : 'Mute' });
+        mute.innerHTML = t.dm ? ICO_MUTE : ICO_VOL;
+        chip.appendChild(mute);
+      }
+      lanesRow.appendChild(chip);
+      if (!live && shown < LANE_MAX) {
+        lanesRow.appendChild(lyBtn('newlane', 'ly-add', '+ Lane', { 'data-tip': 'Play a new lane on top' + (IS_TOUCH ? '' : ' · /') }));
+      }
+    }
+    list.appendChild(lanesRow);
+    if (!looped) { renderLayerFoot(roll ? roll.selectionCount() : 0); return; }
+
+    // Sections: keep what plays now, tap one to play it.
+    let secs = t.sections || [];
+    let plan = loop.song ? loop.song : null;
+    let nowSec = plan && loop.songAt >= 0 ? plan.entries[loop.songAt].s : -1;
+    let secRow = lyRow('ly-secs');
+    secRow.appendChild(lyBtn('keep', 'ly-keep', IS_TOUCH ? 'Keep' : 'Keep ⏎', { 'data-tip': 'Keep what plays now as a section' + (IS_TOUCH ? '' : ' · Enter while it loops') }));
+    secs.forEach(function (s, k) {
+      let wrap = document.createElement('span');
+      wrap.className = 'ly-sec' + (t.cur === k ? ' is-cur' : '') + (nowSec === k ? ' is-now' : '');
+      wrap.appendChild(lyBtn('sec', 'ly-sec-n', String(k + 1), { 'data-k': String(k), 'aria-label': 'Play section ' + (k + 1), 'data-tip': 'Play section ' + (k + 1) + (IS_TOUCH ? '' : ' · ; and \'') }));
+      wrap.appendChild(lyBtn('secdel', 'ly-sec-x', '×', { 'data-k': String(k), 'aria-label': 'Delete section ' + (k + 1) }));
+      secRow.appendChild(wrap);
+    });
+    if (secs.length >= 1) {
+      let recOn = !!loop.songRec;
+      secRow.appendChild(lyBtn('songrec', 'ly-songrec' + (recOn ? ' is-on' : ''), recOn ? 'Stop · ' + loop.songRec.length + (loop.songRec.length === 1 ? ' loop' : ' loops') : 'Record song', { 'aria-pressed': recOn ? 'true' : 'false', 'data-tip': recOn ? 'Stop and keep the song you played' : 'Loop it and switch sections live; samppl writes the song down' }));
+    }
+    if (secs.length >= 2) secRow.appendChild(lyBtn('make', 'ly-make', t.song ? 'Remake song' : 'Make it a song', { 'data-tip': 'Lay your sections out as intro, hook, verse…' }));
+    let out = document.createElement('span');
+    out.className = 'ly-out';
+    out.appendChild(lyBtn('print', 'ly-tool', 'Print', { 'data-tip': 'Turn the loop as it plays into a new sound to chop' }));
+    out.appendChild(lyBtn('trackouts', 'ly-tool', 'Trackouts', { 'data-tip': 'A WAV per lane, the drums and the mix, plus MIDI, for your music app' }));
+    secRow.appendChild(out);
+    list.appendChild(secRow);
+
+    // The song: sections in order, each played n loops.
+    if (t.song && t.song.length) {
+      let songRow = lyRow('ly-song');
+      let playing = !!loop.song;
+      let play = lyBtn('songplay', 'ly-songplay' + (playing ? ' is-on' : ''), '', { 'aria-label': playing ? 'Stop the song' : 'Play the song' });
+      play.innerHTML = (playing
+        ? '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></svg>'
+        : '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M7 4.7v14.6a1 1 0 0 0 1.5.86l12-7.3a1 1 0 0 0 0-1.72l-12-7.3A1 1 0 0 0 7 4.7z"/></svg>') +
+        '<span>Song · ' + songLength(t) + '</span>';
+      songRow.appendChild(play);
+      t.song.forEach(function (en, j) {
+        let wrap = document.createElement('span');
+        wrap.className = 'ly-ent' + (playing && loop.songAt === j ? ' is-now' : '') + (en.x ? ' has-drop' : '');
+        wrap.appendChild(lyBtn('songn', 'ly-ent-n', (en.s + 1) + ' ×' + en.n, { 'data-j': String(j), 'aria-label': 'Section ' + (en.s + 1) + ', ' + en.n + ' loops; tap for more', 'data-tip': 'Section ' + (en.s + 1) + ' · ' + en.n + (en.n === 1 ? ' loop' : ' loops') + ' · tap to change' + (en.x ? ' · drums drop on its last bar' : '') }));
+        if (j > 0) wrap.appendChild(lyBtn('songl', 'ly-ent-x', '‹', { 'data-j': String(j), 'aria-label': 'Move earlier' }));
+        wrap.appendChild(lyBtn('songrm', 'ly-ent-x', '×', { 'data-j': String(j), 'aria-label': 'Remove from the song' }));
+        songRow.appendChild(wrap);
+      });
+      if (t.song.length < SONG_MAX) songRow.appendChild(lyBtn('songadd', 'ly-add', '+', { 'aria-label': 'Add the current section to the end', 'data-tip': 'Add section ' + ((typeof t.cur === 'number' ? t.cur : secs.length - 1) + 1) + ' at the end' }));
+      list.appendChild(songRow);
     }
     renderLayerFoot(roll ? roll.selectionCount() : 0);
   }
@@ -4439,7 +5757,9 @@
       if (loop.on || replay.on || rec.status !== 'idle') return;
       press(e.i, { source: 'preview', dur: Math.min(Math.max(e.d || 300, 120), 1500) });
     },
-    undo: undoTakeEdit
+    undo: undoTakeEdit,
+    // A lane shows the pattern it plays.
+    visible: function (e) { return patOf(e) === lanePick(state.take, layerOf(e)); }
   };
 
   // Where the samppl is right now, as a fraction of the roll (null when nothing plays).
@@ -4502,7 +5822,18 @@
     if (on) {
       dom.shareVideoSub.textContent = activeKind === 'au'
         ? '9:16 for TikTok, Reels and Stories'
-        : 'A 9:16 stage to screen-record (songs stay on YouTube)';
+        : 'A 9:16 stage of your keys · video files are for your own sounds';
+      renderExportItems();
+      let hits = hasTakeHits();
+      dom.shareMidiItem.hidden = !hits;
+      if (dom.shareRemixItem) {
+        dom.shareRemixItem.hidden = !hits;
+        let ok = remixAllowed();
+        dom.shareRemixItem.setAttribute('aria-checked', ok ? 'true' : 'false');
+        dom.shareRemixSub.textContent = ok ? 'Your link invites them to play over it' : 'They can play it, not remix it';
+      }
+      let linkSub = dom.shareLinkItem.querySelector('small');
+      if (linkSub) linkSub.textContent = hits ? 'They hear it, then add their own layer' : 'They get your keys to play';
       let first = dom.shareMenu.querySelector('.share-item');
       if (first) first.focus({ preventScroll: true });
     }
@@ -4510,18 +5841,384 @@
 
   function fileTitle() { return state.videoId === STARTER_ID ? 'starter kit' : (songOnly(state.title) || state.title || 'beat'); }
 
+  // Where a song key lives in the original: a link that opens the song at that moment.
+  function sourceUrl(i) {
+    let id = state.videoId, k = kindOf(id);
+    let t = Math.max(0, Math.floor(state.times[i] || 0));
+    if (k === 'yt' && id) return 'https://www.youtube.com/watch?v=' + encodeURIComponent(id) + (t ? '&t=' + t + 's' : '');
+    if (k === 'sc') return 'https://soundcloud.com/' + id.slice(3) + (t ? '#t=' + Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0') : '');
+    return '';
+  }
+  // A cue sheet of a song flip: the song, then which moment each played key is.
+  function cueSheet(events) {
+    let k = kindOf(state.videoId);
+    if (k === 'au' || !state.videoId) return [];
+    let used = [];
+    (events || []).forEach(function (e) { if (used.indexOf(e.i) === -1 && !extraOf(e.i)) used.push(e.i); });
+    used.sort(function (a, b) { return a - b; });
+    let lines = ['Source: ' + (cleanTitle(state.title) || state.title || state.videoId) + ' (' + (k === 'sc' ? 'SoundCloud ' + state.videoId.slice(3) : 'YouTube ' + state.videoId) + ')'];
+    used.forEach(function (i) { lines.push('Note ' + (36 + i) + ' = key ' + keyLabel(i) + ' = ' + formatTime(state.times[i], 1)); });
+    lines.push('Recreate the flip from licensed audio; clearance is your responsibility.');
+    return lines;
+  }
+
   async function exportMidi() {
     let t = state.take;
     if (!t || !t.events.length) return;
     try {
       let mod = await loadMod('midi');
-      let reps = t.loop && t.loopMs ? Math.max(1, Math.ceil(8000 / t.loopMs)) : 1;
-      let bytes = mod.takeToMidi(t, { bpm: takeBpm(), muted: takeMuted(t), repeats: reps });
+      let bytes;
+      if (t.loop && t.loopMs && songPlan(t)) {
+        // The whole song, one track per lane.
+        let arr = compileArrangement(t, true, 0);
+        let evs = arr.hits.map(function (h) { let e = { i: h.i, t: Math.round(h.at * 1000), d: Math.round(h.d * 1000) }; if (h.l > 1) e.l = h.l; return e; });
+        bytes = mod.takeToMidi({ events: evs, ms: Math.round(arr.total * 1000) }, { bpm: arr.bpm, cues: cueSheet(evs) });
+      } else {
+        let reps = t.loop && t.loopMs ? Math.max(1, Math.ceil(8000 / t.loopMs)) : 1;
+        let evs = heardEvents(t);
+        bytes = mod.takeToMidi({ events: evs, loop: t.loop, loopMs: t.loopMs, ms: t.ms }, { bpm: takeBpm(), repeats: reps, cues: cueSheet(evs) });
+      }
       mod.downloadBytes(bytes, mod.midiFileName(fileTitle()));
       toast('MIDI saved — drop it into your music app', 'ok');
     } catch (err) {
       toast("Couldn't make the MIDI file", 'error');
     }
+  }
+
+  /* ---------- Export: your own sound as files for a DAW or a hardware sampler ----------
+     "This key" is one WAV. "Kit" is a ZIP: every key as a 48 kHz / 24-bit one-shot
+     (Tape, Reverse, Trim and Shape applied), SFZ, Decent Sampler and Bitwig
+     instruments, an SP-404MKII folder, the loop and the song if there is one,
+     MIDI of the lanes and project.txt with tempo, key and where every sound
+     came from. Filenames carry the contract: samppl_<name>_<bpm>bpm_<key>.
+     Songs from YouTube and SoundCloud never export: their audio isn't here. */
+  const EXPORT_SR = 48000;
+  const ATTEST_KEY = 'samppl_attest_v1';
+  const xp = { busy: false, key: null, keyFor: null, dir: null, dirName: '' };
+
+  function exportable() { return activeKind === 'au' && !!au.buffer; }
+
+  // Uploads: ask once per sound that it's theirs or cleared before it leaves samppl.
+  function attested(id) {
+    try { return (JSON.parse(localStorage.getItem(ATTEST_KEY) || '[]') || []).indexOf(id) !== -1; } catch (err) { return false; }
+  }
+  function attest(id) {
+    try {
+      let list = JSON.parse(localStorage.getItem(ATTEST_KEY) || '[]') || [];
+      if (list.indexOf(id) === -1) list.unshift(id);
+      localStorage.setItem(ATTEST_KEY, JSON.stringify(list.slice(0, 200)));
+    } catch (err) { /* blocked */ }
+  }
+  function needsAttest(run) {
+    if (au.origin !== 'file' || attested(state.videoId)) return false;
+    toast('Export your upload? Only export sounds you made, own or have cleared', 'warn', 9000, {
+      label: 'It\'s mine or cleared', fn: function () { attest(state.videoId); run(); }
+    });
+    return true;
+  }
+
+  async function soundKey() {
+    let mod = await loadMod('export');
+    xp.mod = mod;
+    if (xp.keyFor === state.videoId) return xp.key;
+    let r = mod.detectKey(au.buffer);
+    xp.key = r.key;
+    xp.keyFor = state.videoId;
+    return xp.key;
+  }
+  function soundBpm() {
+    let b = (state.take && state.take.drums && state.take.drums.bpm) || (au.analysis && au.analysis.bpm) || 0;
+    return b >= 40 && b <= 240 ? b : 0;
+  }
+  function soundName() { return fileTitle(); }
+
+  // One key, rendered the way it plays here, at 48 kHz.
+  async function renderKeyBuffer(song, i) {
+    let spec = keyVoiceSpec(i);
+    if (!spec) return null;
+    let len = spec.sx ? spec.trim : (spec.cap || (spec.rev ? spec.chop : kfChopLen(i)));
+    let dur = Math.max(0.05, len / spec.rate);
+    let tail = state.fx && state.fx.s ? 1.6 : 0.03;
+    let o = renderOpts({ hits: [{ i: i, l: 1, at: 0, d: dur }], drums: [], sixteenth: 0.1, swing: undefined }, null);
+    o.sr = EXPORT_SR;
+    return song.renderTimeline(Object.assign(o, { len: dur + tail, limit: false }));
+  }
+  // Same left and right: write it mono, half the size.
+  function monoIfSame(buf) {
+    if (buf.numberOfChannels < 2) return buf;
+    let a = buf.getChannelData(0), b = buf.getChannelData(1);
+    for (let k = 0; k < a.length; k += 7) if (Math.abs(a[k] - b[k]) > 1e-5) return buf;
+    return { numberOfChannels: 1, sampleRate: buf.sampleRate, length: buf.length, getChannelData: function () { return a; } };
+  }
+  function keyEntries() {
+    let list = activeList().slice().sort(function (a, b) { return a - b; });
+    return list.filter(function (i) { return !extraOf(i); });
+  }
+  function shapeText() {
+    let fx = state.fx;
+    if (shapeFlat(fx)) return '';
+    let bits = [];
+    if (fx.c) bits.push('Colour ' + (fx.c < 0 ? 'darker ' : 'thinner ') + Math.abs(fx.c));
+    if (fx.e) bits.push('Era ' + ERA_NAMES[fx.e]);
+    if (fx.s) bits.push('Space ' + fx.s);
+    return bits.join(', ');
+  }
+  function keyFxText(i) {
+    let f = kfx(i);
+    if (!f) return '';
+    let bits = [];
+    if (f.st) bits.push('tape ' + (f.st > 0 ? '+' : '') + f.st);
+    if (f.rev) bits.push('reversed');
+    if (f.len) bits.push('trim ' + f.len.toFixed(2) + ' s');
+    if (f.sx) bits.push('stretched ×' + f.sx);
+    if (f.ring) bits.push('rings');
+    return bits.join(', ');
+  }
+
+  async function exportKeyWav(i) {
+    if (!exportable()) { toast('Export works on your own sounds: Record, Upload or the starter kit'); return; }
+    if (i === undefined) i = state.selected;
+    if (extraOf(i)) { toast('Pick a key of the main sound to export it'); return; }
+    if (needsAttest(function () { exportKeyWav(i); })) return;
+    let mods;
+    try { mods = await Promise.all([loadMod('song'), loadMod('export')]); }
+    catch (err) { toast("Couldn't load the export tools — check your connection", 'error'); return; }
+    let key = await soundKey();
+    let bpm = soundBpm();
+    let buf = await renderKeyBuffer(mods[0], i);
+    if (!buf) return;
+    let base = mods[1].baseName(soundName(), bpm, key);
+    let name = base + '_' + String(i + 1).padStart(2, '0') + '-' + mods[1].slug(keyLabel(i), 6) + '.wav';
+    let bytes = mods[0].encodeWav(monoIfSame(buf), { bits: 24, title: soundName() + ' · key ' + keyLabel(i), bpm: bpm, key: key, root: 36 + i, oneShot: true, date: new Date().toISOString().slice(0, 10) });
+    await deliverFile(new Blob([bytes], { type: 'audio/wav' }), name);
+  }
+
+  async function exportKit() {
+    if (!exportable()) { toast('Export works on your own sounds: Record, Upload or the starter kit'); return; }
+    if (xp.busy) return;
+    if (needsAttest(exportKit)) return;
+    xp.busy = true;
+    try {
+      let mods;
+      try { mods = await Promise.all([loadMod('song'), loadMod('export'), loadMod('midi')]); }
+      catch (err) { toast("Couldn't load the export tools — check your connection", 'error'); return; }
+      let song = mods[0], ex = mods[1];
+      stopReplay(true);
+      toast('Finding the key…', '', 30000);
+      let key = await soundKey();
+      let bpm = soundBpm();
+      let base = ex.baseName(soundName(), bpm, key);
+      let date = new Date().toISOString().slice(0, 10);
+      let files = [];
+      let keys = [];
+      let list = keyEntries();
+      let frames = [];
+      let wavs = [];
+      for (let k = 0; k < list.length; k++) {
+        let i = list[k];
+        if (k % 6 === 0) toast('Rendering keys · ' + (k + 1) + ' of ' + list.length, '', 30000);
+        let buf = await renderKeyBuffer(song, i);
+        if (!buf) continue;
+        let m = monoIfSame(buf);
+        let label = keyLabel(i);
+        let file = 'one-shots/' + base + '_' + String(i + 1).padStart(2, '0') + '-' + ex.slug(label, 6) + '.wav';
+        let data = song.encodeWav(m, { bits: 24, title: soundName() + ' · key ' + label, bpm: bpm, key: key, root: 36 + i, oneShot: true, date: date });
+        wavs.push({ i: i, m: m, data: data, label: label });
+        files.push({ name: base + '/' + file, data: data });
+        frames.push(m.length);
+        keys.push({ file: file, note: 36 + i, label: label, where: formatTime(state.times[i], 2), fx: keyFxText(i) });
+      }
+      let title = soundName();
+      files.push({ name: base + '/' + base + '.sfz', data: new TextEncoder().encode(ex.sfz(keys, title)) });
+      files.push({ name: base + '/' + base + '.dspreset', data: new TextEncoder().encode(ex.dspreset(keys, title)) });
+      // Bitwig: its own little ZIP with the samples beside multisample.xml.
+      let bw = [{ name: 'multisample.xml', data: new TextEncoder().encode(ex.bitwigXml(keys, title, frames)) }];
+      wavs.forEach(function (w, k) { bw.push({ name: keys[k].file.split('/').pop(), data: w.data }); });
+      files.push({ name: base + '/' + base + '.multisample', data: new Uint8Array(await song.zipStore(bw).arrayBuffer()) });
+      // SP-404MKII: the first 16 keys as 16-bit 48 kHz WAVs, one per pad (A1 to A16).
+      wavs.slice(0, 16).forEach(function (w, k) {
+        files.push({ name: base + '/SP-404MKII/A' + String(k + 1).padStart(2, '0') + ' ' + ex.slug(w.label, 6) + '.wav',
+          data: song.encodeWav(w.m, { bits: 16, title: soundName() + ' · key ' + w.label, bpm: bpm, key: key, oneShot: true }) });
+      });
+      // MPC: a keygroup program with its samples beside it (the MPC looks there).
+      files.push({ name: base + '/MPC/' + base + '.xpm', data: new TextEncoder().encode(ex.mpcXpm(keys, title)) });
+      wavs.forEach(function (w, k) { files.push({ name: base + '/MPC/' + keys[k].file.split('/').pop(), data: w.data }); });
+      let contents = ['one-shots/  every key as a 48 kHz / 24-bit WAV (key 1 = MIDI note 36, upward in keyboard order)',
+        base + '.sfz  for any SFZ player (sforzando, Sitala, TAL-Sampler and more)',
+        base + '.dspreset  for Decent Sampler (free, VST3 / AU / AAX); open it from this folder',
+        base + '.multisample  drag into Bitwig Studio\'s Sampler',
+        'SP-404MKII/  the first 16 keys as 16-bit WAVs; import with the SP-404MKII app',
+        'MPC/  an MPC program (.xpm) with its samples; copy the folder to the MPC and load the .xpm (pad 1 = key 1)',
+        'Ableton Live: select every WAV in one-shots/ and drop them together on a Drum Rack pad; they spread across the next pads in key order'];
+      // The loop and the song, when there's a looped samppl.
+      let t = state.take;
+      if (t && t.loop && t.loopMs && t.events.length) {
+        let groove = t.drums && t.drums.p ? await loadMod('groove').catch(function () { return null; }) : null;
+        toast('Rendering the loop…', '', 30000);
+        let arr = compileArrangement(t, false, 0);
+        if (arr.hits.length || arr.drums.length) {
+          let o = renderOpts(arr, groove);
+          o.sr = EXPORT_SR;
+          let lb = await song.renderTimeline(Object.assign(o, { len: arr.total, limit: true }));
+          let beats = Math.round(arr.total / (60 / arr.bpm));
+          files.push({ name: base + '/' + base + '_loop.wav', data: song.encodeWav(lb, { bits: 24, title: title + ' · loop', bpm: arr.bpm, key: key, beats: beats, loop: [0, lb.length], date: date }) });
+          contents.push(base + '_loop.wav  the loop as it plays now (' + beats + ' beats at ' + Math.round(arr.bpm) + ' BPM), loop points set');
+        }
+        if (songPlan(t)) {
+          let sa = compileArrangement(t, true, 0);
+          if (sa.total <= 360) {
+            toast('Rendering the song…', '', 60000);
+            let o2 = renderOpts(sa, groove);
+            o2.sr = EXPORT_SR;
+            let sb = await song.renderTimeline(Object.assign(o2, { len: sa.total + 2, limit: true }));
+            files.push({ name: base + '/' + base + '_song.wav', data: song.encodeWav(sb, { bits: 24, title: title + ' · song', bpm: sa.bpm, key: key, date: date }) });
+            contents.push(base + '_song.wav  the whole song, mixed (Trackouts in the Lanes tab has every lane on its own)');
+          }
+        }
+        let evs = heardEvents(t);
+        let mb = mods[2].takeToMidi({ events: evs, loop: t.loop, loopMs: t.loopMs, ms: t.ms }, { bpm: takeBpm(), repeats: Math.max(1, Math.ceil(8000 / t.loopMs)) });
+        files.push({ name: base + '/' + base + '.mid', data: mb });
+        contents.push(base + '.mid  the lanes as MIDI (one track per lane), to play the kit from your DAW');
+      }
+      let sources = ['Main sound: ' + (state.title || 'your sound') + ' (' + (state.videoId === STARTER_ID ? 'samppl starter kit, synthesised, free to use' : au.origin === 'file' ? 'your upload' : au.origin === 'rec' ? 'recorded with your mic in samppl' : 'your own sound') + ')'];
+      if (t && t.drums && t.drums.p) sources.push('Drums: samppl ' + DRUM_NAMES[t.drums.p] + ' kit (synthesised, free to use)');
+      files.push({ name: base + '/project.txt', data: new TextEncoder().encode(ex.projectTxt({
+        title: title, date: date, by: signedIn() ? '@' + auth.user.username : '', bpm: bpm, key: key, shape: shapeText(),
+        swing: t && t.drums && t.drums.sw ? t.drums.sw : (metro.swing !== 50 ? metro.swing : 0),
+        format: 'WAV, 48 kHz, 24-bit (SP-404MKII folder: 16-bit)', contents: contents, keys: keys, sources: sources,
+        userSupplied: au.origin === 'file'
+      })) });
+      toast('Packing the kit…', '', 30000);
+      let zip = song.zipStore(files);
+      await deliverFile(zip, base + '_kit.zip');
+    } catch (err) {
+      toast("Couldn't export the kit — try again", 'error');
+    } finally {
+      xp.busy = false;
+    }
+  }
+
+  /* The samppl folder (Chrome, Edge): pick your DAW's sample folder once and
+     every export lands there quietly; elsewhere exports download as usual. */
+  function prefsDb() {
+    return new Promise(function (resolve, reject) {
+      if (!window.indexedDB) { reject(new Error('no idb')); return; }
+      let r = indexedDB.open('samppl-prefs', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('kv'); };
+      r.onsuccess = function () { resolve(r.result); };
+      r.onerror = function () { reject(r.error); };
+    });
+  }
+  async function prefGet(k) {
+    try {
+      let db = await prefsDb();
+      return await new Promise(function (res) {
+        let q = db.transaction('kv', 'readonly').objectStore('kv').get(k);
+        q.onsuccess = function () { res(q.result); };
+        q.onerror = function () { res(undefined); };
+      });
+    } catch (err) { return undefined; }
+  }
+  async function prefSet(k, v) {
+    try {
+      let db = await prefsDb();
+      await new Promise(function (res) {
+        let tx = db.transaction('kv', 'readwrite');
+        if (v === undefined) tx.objectStore('kv').delete(k); else tx.objectStore('kv').put(v, k);
+        tx.oncomplete = res;
+        tx.onerror = res;
+      });
+    } catch (err) { /* ignore */ }
+  }
+  function folderSupported() { return typeof window.showDirectoryPicker === 'function' && window.isSecureContext; }
+  async function loadFolder() {
+    if (!folderSupported()) return;
+    let h = await prefGet('folder');
+    if (h && h.kind === 'directory') { xp.dir = h; xp.dirName = h.name; }
+    renderExportItems();
+  }
+  async function pickFolder() {
+    if (!folderSupported()) { toast('Your browser saves exports to Downloads · a samppl folder needs Chrome or Edge on a computer'); return; }
+    if (xp.dir) {
+      toast('Exports go to "' + xp.dirName + '"', '', 6000, { label: 'Stop using it', fn: function () { xp.dir = null; xp.dirName = ''; prefSet('folder', undefined); renderExportItems(); toast('Exports download as usual again'); } });
+      return;
+    }
+    try {
+      let h = await window.showDirectoryPicker({ id: 'samppl', mode: 'readwrite', startIn: 'music' });
+      xp.dir = h;
+      xp.dirName = h.name;
+      await prefSet('folder', h);
+      renderExportItems();
+      toast('Exports now land in "' + h.name + '" · they show up in your DAW\'s browser', 'ok', 6000);
+    } catch (err) { /* cancelled */ }
+  }
+  // Write into the samppl folder (unzipping a kit into its own folder), or download.
+  async function deliverFile(blob, name) {
+    if (xp.dir) {
+      try {
+        let ok = xp.dir.queryPermission ? await xp.dir.queryPermission({ mode: 'readwrite' }) : 'granted';
+        if (ok !== 'granted' && xp.dir.requestPermission) ok = await xp.dir.requestPermission({ mode: 'readwrite' });
+        if (ok === 'granted') {
+          let fh = await xp.dir.getFileHandle(name, { create: true });
+          let w = await fh.createWritable();
+          await w.write(blob);
+          await w.close();
+          toast('Saved to ' + xp.dirName + ' · ' + name, 'ok', 6000);
+          return;
+        }
+      } catch (err) { /* fall back to a download */ }
+    }
+    downloadBlob(blob, name);
+    toast(/\.zip$/.test(name) ? 'Kit saved · unzip it and open the folder in your DAW' : 'Saved · ' + name, 'ok', 6000);
+  }
+  /* Drag out (Chrome, Edge on a computer): drag the key badge in the editor to
+     the desktop or a DAW. Chrome fetches the file after the drop, from /dl/
+     on this site, which the service worker answers from the samppl-dl cache
+     once the WAV is rendered. */
+  function dragOutReady() {
+    return !IS_TOUCH && !!(navigator.serviceWorker && navigator.serviceWorker.controller) && /Chrome\//.test(navigator.userAgent) && !!window.caches;
+  }
+  function onKeyDragStart(e) {
+    if (!dom.edKey.draggable || !exportable()) { e.preventDefault(); return; }
+    let i = state.selected;
+    if (au.origin === 'file' && !attested(state.videoId)) { e.preventDefault(); needsAttest(function () { toast('Thanks · now drag the key again', 'ok'); }); return; }
+    let token = Math.random().toString(36).slice(2, 10);
+    let bpm = soundBpm();
+    let key = xp.keyFor === state.videoId ? xp.key : null;
+    let mod = xp.mod;   // set once the export tools have loaded (on hover)
+    let name = (mod ? mod.baseName(soundName(), bpm, key) : 'samppl_' + String(soundName()).replace(/[^A-Za-z0-9]+/g, '-').slice(0, 32) + (bpm ? '_' + Math.round(bpm) + 'bpm' : '')) + '_' + String(i + 1).padStart(2, '0') + '.wav';
+    let url = location.origin + '/dl/' + token + '/' + encodeURIComponent(name);
+    try { e.dataTransfer.setData('DownloadURL', 'audio/wav:' + name + ':' + url); } catch (err) { /* ignore */ }
+    e.dataTransfer.effectAllowed = 'copy';
+    (async function () {
+      try {
+        let mods = await Promise.all([loadMod('song'), loadMod('export')]);
+        let buf = await renderKeyBuffer(mods[0], i);
+        if (!buf) return;
+        let bytes = mods[0].encodeWav(monoIfSame(buf), { bits: 24, title: soundName() + ' · key ' + keyLabel(i), bpm: bpm, key: key, root: 36 + i, oneShot: true });
+        let cache = await caches.open('samppl-dl');
+        (await cache.keys()).forEach(function (r) { cache.delete(r); });     // only the latest drag is kept
+        await cache.put(url, new Response(new Blob([bytes], { type: 'audio/wav' }), { headers: { 'Content-Type': 'audio/wav', 'Content-Disposition': 'attachment; filename="' + name + '"' } }));
+      } catch (err) { /* the drop just fails */ }
+    })();
+  }
+  // DownloadURL needs a service worker that controls the page: register early.
+  function bindDragOut() {
+    if (!dom.edKey) return;
+    dom.edKey.addEventListener('dragstart', onKeyDragStart);
+    // Ready the name (tempo and key) before the drag starts: dragstart can't wait.
+    dom.edKey.addEventListener('pointerenter', function () {
+      if (dom.edKey.draggable) soundKey().catch(function () { /* named without a key */ });
+    });
+  }
+
+  function renderExportItems() {
+    let own = exportable();
+    if (dom.shareKitItem) dom.shareKitItem.hidden = !own;
+    if (dom.shareKeyItem) dom.shareKeyItem.hidden = !own;
+    if (dom.shareKeySub) dom.shareKeySub.textContent = 'Key ' + keyLabel(state.selected) + ' as a 48 kHz / 24-bit WAV';
+    if (dom.shareFolderItem) dom.shareFolderItem.hidden = !own || !folderSupported();
+    if (dom.shareFolderSub) dom.shareFolderSub.textContent = xp.dir ? 'Exports go to "' + xp.dirName + '"' : 'Pick your DAW\'s sample folder once';
   }
 
   function downloadBlob(blob, name) {
@@ -4580,8 +6277,24 @@
     },
     title: function () { return state.videoId === STARTER_ID ? 'Starter kit · lo-fi keys' : (cleanTitle(state.title) || 'samppl'); },
     handle: function () { return signedIn() ? '@' + auth.user.username : ''; },
-    progress: function () { return playheadFrac(); }
+    progress: function () {
+      if (story.phase === 'before' && story.ba) return clamp((now() - story.ba.at) / (story.ba.len * 1000), 0, 1);
+      return playheadFrac();
+    },
+    caption: function () { return story.phase === 'before' ? 'BEFORE' : story.phase === 'after' ? 'AFTER' : ''; }
   };
+  // The stretch of the original the samppl draws on most: from its earliest key, up to 5 s.
+  function storyBeforeSpan() {
+    if (!au.buffer || !hasTakeHits()) return null;
+    let ts = [];
+    state.take.events.forEach(function (e) { if (!extraOf(e.i) && state.times[e.i] !== undefined) ts.push(state.times[e.i]); });
+    if (!ts.length) return null;
+    ts.sort(function (a, b) { return a - b; });
+    let mid = ts[Math.floor(ts.length / 2)];
+    let from = Math.max(0, Math.min(ts[0], mid - 2) - 0.15);
+    let len = Math.min(5, au.buffer.duration - from);
+    return len > 0.5 ? { from: from, len: len } : null;
+  }
 
   async function openStory() {
     toggleShareMenu(false);
@@ -4595,11 +6308,12 @@
     document.body.classList.add('story-open');
     let own = activeKind === 'au';
     dom.storyRec.hidden = !own;
+    if (dom.storyBAWrap) dom.storyBAWrap.hidden = !(own && storyBeforeSpan());
     dom.storyDone.hidden = true;
     dom.storyRecLabel.textContent = 'Record video';
     dom.storyHelp.textContent = own
       ? (hasTakeHits() ? 'Record video plays your samppl and saves it as a 9:16 video.' : 'Press Record video, then play your keys. Press it again to stop.')
-      : 'Songs play through YouTube, so they can\'t be recorded here. Play your keys and use your phone\'s screen recorder.';
+      : 'Songs play through YouTube\'s own player, so their sound never goes into a video. Record or upload a sound of your own to make one.';
     story.stage.start();
     dom.storyClose.focus({ preventScroll: true });
   }
@@ -4649,6 +6363,27 @@
     dom.storyDone.hidden = true;
     dom.storyRec.classList.add('is-rec');
     dom.storyRecLabel.textContent = 'Stop';
+    let span = dom.storyBA && dom.storyBA.checked && !dom.storyBAWrap.hidden ? storyBeforeSpan() : null;
+    story.phase = '';
+    let lead = 450;
+    if (hasTakeHits() && span) {
+      // Before: the untouched original, straight from your sound, into the same recording.
+      let src = ctx.createBufferSource();
+      src.buffer = au.buffer;
+      let g = ctx.createGain();
+      let t0 = ctx.currentTime + 0.45;
+      g.gain.setValueAtTime(1, t0);
+      g.gain.setValueAtTime(1, t0 + span.len - 0.25);
+      g.gain.linearRampToValueAtTime(0, t0 + span.len);
+      src.connect(g);
+      g.connect(au.comp);
+      src.start(t0, span.from, span.len);
+      story.baSrc = src;
+      story.phase = 'before';
+      story.ba = { at: now() + 450, len: span.len };
+      lead = 450 + span.len * 1000 + 350;
+      setTimeout(function () { if (story.ctl) story.phase = 'after'; }, lead - 200);
+    }
     if (hasTakeHits()) {
       let t = state.take;
       let len = t.loop && t.loopMs ? Math.max(2, Math.ceil(10000 / t.loopMs)) * t.loopMs : (t.ms || 0) + 400;
@@ -4658,8 +6393,8 @@
         if (!story.ctl) return;
         if (t.loop) startLoop(false); else audioPlayTake();
         renderRec();
-      }, 450);
-      story.timer = setTimeout(function () { finishStoryRec(); }, 450 + len + 700);
+      }, lead);
+      story.timer = setTimeout(function () { finishStoryRec(); }, lead + len + 700);
     } else {
       dom.storyHelp.textContent = 'Recording — play your keys, then press Stop.';
     }
@@ -4669,6 +6404,8 @@
     clearTimeout(story.timer);
     let ctl = story.ctl;
     story.ctl = null;
+    story.phase = '';
+    if (story.baSrc) { try { story.baSrc.stop(); } catch (err) { /* ignore */ } story.baSrc = null; }
     if (!ctl) return;
     stopReplay(true);
     dom.storyRec.classList.remove('is-rec');
@@ -4713,6 +6450,7 @@
     if (same) {
       if (L.hasTimes) state.times = L.times.map(function (t) { return round(clamp(t, 0, Math.max(0, state.duration - 0.2)), 2); });
       state.take = L.take || null;
+      if (L.hasTimes) { kfReset(); if (L.kf) state.keyFx = L.kf.slice(); setShape(L.fx || { c: 0, e: '', s: 0 }, true); }
       takeHistory = [];
       renderBoard();
       renderTimeline();
@@ -4764,6 +6502,11 @@
       if (!r.ok) throw new Error('fire');
       return r.data;
     },
+    pick: async function (id, on) {
+      let r = await api('POST', '/api/daily/flips/' + id + '/pick', { pick: !!on });
+      if (!r.ok) throw new Error('pick');
+      return r.data;
+    },
     report: async function (id) {
       let r = await api('POST', '/api/daily/flips/' + id + '/report');
       if (!r.ok) throw new Error('report');
@@ -4783,10 +6526,12 @@
     },
     post: async function () {
       if (!hasTakeHits()) return { error: 'invalid' };
-      let s = serialize(true);
+      let s = serialize(true, true);
       let body = { data: { k: s.k, p: s.p, n: s.n, l: s.l } };
       if (s.le) body.data.le = s.le;
       if (s.dr) body.data.dr = s.dr;
+      if (s.kf) body.data.kf = s.kf;
+      if (s.fx) body.data.fx = s.fx;
       let r = await api('POST', '/api/daily/flips', body);
       if (r.ok && r.data && r.data.id) return { id: r.data.id };
       if (r.status === 0) return { error: 'network' };
@@ -4815,6 +6560,35 @@
       dailyHost.playFlip(f, d);
       remixPending = true;     // once it has played: "your turn — play over it"
     },
+    // Your samppl as a grid of coloured squares to paste anywhere, spoiler-free:
+    // each row is a bar (or a quarter of the take), each square an eighth note,
+    // coloured by the key that landed there.
+    gridText: function (d) {
+      if (!hasTakeHits()) return '';
+      let take = expandTake(state.take);
+      let ev = take.events.slice().sort(function (a, b) { return a.t - b.t; });
+      let ms = Math.max(1, take.ms || 1);
+      let dr = state.take.drums;
+      let bpm = dr && dr.bpm ? dr.bpm : (clockOn() ? metro.bpm : 0);
+      let bar = bpm ? 240000 / bpm : ms / 4;
+      let rows = Math.max(1, Math.min(4, Math.ceil(ms / bar)));
+      let SQ = ['🟥', '🟧', '🟨', '🟩', '🟦', '⬜'];
+      let grid = [];
+      for (let r = 0; r < rows; r++) grid.push(new Array(8).fill('⬛'));
+      let keys = {};
+      ev.forEach(function (e) {
+        keys[e.i] = true;
+        let r = Math.floor(e.t / bar);
+        let c = Math.min(7, Math.floor((e.t - r * bar) / (bar / 8)));
+        if (r >= rows || grid[r][c] !== '⬛') return;
+        grid[r][c] = SQ[Math.max(0, POP_COLORS.indexOf(padColor(e.i)))];
+      });
+      let nk = Object.keys(keys).length;
+      let head = 'samppl daily #' + (d && d.num ? d.num : '');
+      let facts = ev.length + ' hits · ' + nk + (nk === 1 ? ' key' : ' keys') + (metro.swing !== 50 ? ' · swing ' + metro.swing + '%' : '');
+      return [head].concat(grid.map(function (row) { return row.join(''); }), [facts, location.origin + '/#daily']).join('\n');
+    },
+    copy: function (text) { return copyText(text); },
     signIn: function () { openAuth(); },
     handle: function () { return signedIn() ? auth.user.username : ''; },
     onClose: function () { if (dom.dailyBtn) dom.dailyBtn.focus({ preventScroll: true }); }
@@ -4856,8 +6630,19 @@
     }
     if (!dom.shareMenu) return;
     dom.shareLinkItem.addEventListener('click', function () { toggleShareMenu(false); shareLink(); });
+    if (dom.shareRemixItem) dom.shareRemixItem.addEventListener('click', function () {
+      let ok = !remixAllowed();
+      try { if (ok) localStorage.removeItem(NOREMIX_KEY); else localStorage.setItem(NOREMIX_KEY, '1'); } catch (err) { /* ignore */ }
+      dom.shareRemixItem.setAttribute('aria-checked', ok ? 'true' : 'false');
+      dom.shareRemixSub.textContent = ok ? 'Your link invites them to play over it' : 'They can play it, not remix it';
+    });
     dom.shareVideoItem.addEventListener('click', openStory);
     dom.shareMidiItem.addEventListener('click', function () { toggleShareMenu(false); exportMidi(); });
+    if (dom.shareKitItem) dom.shareKitItem.addEventListener('click', function () { toggleShareMenu(false); exportKit(); });
+    if (dom.shareKeyItem) dom.shareKeyItem.addEventListener('click', function () { toggleShareMenu(false); exportKeyWav(); });
+    if (dom.shareFolderItem) dom.shareFolderItem.addEventListener('click', function () { toggleShareMenu(false); pickFolder(); });
+    loadFolder();
+    bindDragOut();
     document.addEventListener('pointerdown', function (e) {
       if (dom.shareMenu.hidden) return;
       if (dom.shareMenu.contains(e.target) || dom.shareBtn.contains(e.target)) return;
@@ -4891,13 +6676,35 @@
     });
     dom.lyList.addEventListener('click', function (e) {
       let btn = e.target.closest('button[data-act]');
-      let chip = e.target.closest('.ly-chip');
-      if (!btn || !chip) return;
-      let l = Number(chip.getAttribute('data-l'));
+      if (!btn) return;
       let act = btn.getAttribute('data-act');
+      let chip = btn.closest('.ly-chip');
+      let l = chip ? Number(chip.getAttribute('data-l')) : 0;
+      let k = Number(btn.getAttribute('data-k'));
+      let j = Number(btn.getAttribute('data-j'));
+      let t = state.take;
       if (act === 'del') deleteLayer(l);
       else if (act === 'mute') toggleMuteLayer(l);
-      else if (act === 'pick' && roll) { roll.selectLayer(l); dom.lyRoll.focus({ preventScroll: true }); }
+      else if (act === 'pick') {
+        if (t && t.loop && activeKind === 'au' && !(loop.on && loop.overdub)) selectLane(l, true);
+        if (roll) { roll.selectLayer(l); dom.lyRoll.focus({ preventScroll: true }); }
+      }
+      else if (act === 'pat') setLanePattern(l, (lanePick(t, l) + 1) % 4);
+      else if (act === 'dpat') cycleDrumPattern();
+      else if (act === 'dmute') toggleDrumLane();
+      else if (act === 'newlane') { laneAuto = true; toggleLayer(); }
+      else if (act === 'keep') { if (loop.on && loop.overdub) finishPass(true); keepSection(); }
+      else if (act === 'sec') loadSection(k);
+      else if (act === 'secdel') deleteSection(k);
+      else if (act === 'make') makeItASong();
+      else if (act === 'print') printLoop();
+      else if (act === 'trackouts') exportTrackouts();
+      else if (act === 'songplay') playSong();
+      else if (act === 'songn') songCycleN(j);
+      else if (act === 'songl') songMove(j, -1);
+      else if (act === 'songrm') songRemove(j);
+      else if (act === 'songadd') songAdd();
+      else if (act === 'songrec') toggleSongRec();
     });
     dom.lyDelete.addEventListener('click', function () { if (roll) roll.deleteSelected(); });
   }
@@ -4921,7 +6728,11 @@
 
   // Keep one saved samppl per layering session, updated as layers change.
   function saveLayeredBeat() {
-    let full = expandTake(state.take);
+    if (!state.take) return;
+    // A build is kept whole (its lanes, patterns, sections and song); a plain loop as its repeats.
+    let st = beatStruct(state.take);
+    let full = st ? state.take : expandTake(state.take);
+    if (!state.take.beatId) { let id = currentBeatId(); if (id) state.take.beatId = id; }   // after a reload
     let list = readBeats();
     let b = state.take.beatId ? list.find(function (x) { return x.id === state.take.beatId; }) : null;
     if (b) {
@@ -4930,6 +6741,11 @@
       b.hits = full.events.length;
       b.at = Date.now();
       b.synced = false;
+      if (st) b.st = st; else delete b.st;
+      let kf = kfEncode();
+      if (kf) b.kf = kf; else delete b.kf;
+      let fxc = shapeCode(state.fx);
+      if (fxc) b.fx = fxc; else delete b.fx;
       writeBeats(list);
       renderBeatsCount();
     } else {
@@ -4963,9 +6779,269 @@
     }
   }
 
+  /* Skip Back: while you're not recording, samppl still remembers the last
+     30 seconds you played (wall-clock times). "That was good" turns them into
+     a samppl, like a sampler's skip-back buffer. Nothing leaves the page. */
+  const SKIP_MS = 30000;
+  const skip = { events: [], shown: false };
+  function skipNote(slot, padIndex) {
+    let ev = { i: padIndex, t: null, d: null, wall: true };
+    skip.events.push(ev);
+    let cut = now() - SKIP_MS - 5000;
+    while (skip.events.length && skip.events[0].t !== null && skip.events[0].t < cut) skip.events.shift();
+    if (skip.events.length > CONFIG.REC_MAX_EVENTS) skip.events.shift();
+    slot.recEvent = ev;
+    renderSkip();
+  }
+  function skipTake() {
+    let t0 = now() - SKIP_MS;
+    let evs = skip.events.filter(function (e) { return e.t !== null && e.t >= t0; }).map(function (e) {
+      return { i: e.i, t: e.t, d: e.d !== null ? e.d : Math.max(60, Math.round(now() - e.t)) };
+    });
+    if (evs.length < 2) return null;
+    // From the first hit after the last long pause (4 s), so it starts where you got going.
+    let start = 0;
+    for (let k = 1; k < evs.length; k++) if (evs[k].t - (evs[k - 1].t + evs[k - 1].d) > 4000) start = k;
+    evs = evs.slice(start);
+    if (evs.length < 2) return null;
+    let first = evs[0].t;
+    let ms = 0;
+    evs.forEach(function (e) { e.t -= first; ms = Math.max(ms, e.t + e.d); });
+    return { events: evs, ms: Math.min(ms, CONFIG.REC_MAX_MS), first: first };
+  }
+  function renderSkip() {
+    if (!dom.skipBtn) return;
+    let n = skip.events.filter(function (e) { return e.t !== null && e.t >= now() - SKIP_MS; }).length;
+    let show = rec.status === 'idle' && !replay.on && !loop.on && n >= 4;
+    if (show !== !dom.skipBtn.hidden) dom.skipBtn.hidden = !show;
+  }
+  function keepSkip() {
+    let t = skipTake();
+    if (!t) { toast('Play a few keys first · samppl keeps the last 30 seconds'); return; }
+    stopReplay(true);
+    state.take = { events: t.events, ms: t.ms };
+    takeHistory = [];
+    laneSel = 1;
+    laneAuto = true;
+    let drums = drumsAtWall(t.first);
+    if (drums) state.take.drums = drums;
+    skip.events = [];
+    renderSkip();
+    renderRec();
+    setInfoView('layers');
+    saveSoon();
+    let savedId = addBeat(state.take);
+    if (savedId) state.take.beatId = savedId;
+    toast('Kept the last ' + Math.max(1, Math.round(t.ms / 1000)) + ' s you played · saved to My samppls', 'ok', 4000, { label: 'Play it', fn: playTake });
+  }
+
+  /* ---------- Record into a key (and Swap) ----------
+     Hold the mic button in the key editor to record straight onto the
+     selected key; let go and the take is trimmed of silence and lands on
+     that key. Every key you record into shares one extra sound, "Your voice"
+     (an extra like + Add a sound, so it works over a song too).
+     On a song key this is Swap: the song's moment plays while you hold, so
+     you can sing, hum or beatbox along in headphones, and your take replaces
+     it on the same key. Headphones matter: without them the mic would pick
+     up the song itself, which samppl must never capture. */
+  const VOICE_TITLE = 'Your voice';
+  const KEYREC_MAX_S = 9.5;
+  const SWAP_OK_KEY = 'samppl_swap_ok_v1';
+  const kr = { on: false, key: -1, stream: null, rec: null, chunks: [], startedAt: 0, timer: null, swap: false, busy: false };
+  const STRETCH_TITLE = 'Stretched';
+  function isVoiceExtra(ex) { return !!ex && (ex.voice || ex.title === VOICE_TITLE || ex.title === STRETCH_TITLE); }
+
+  function trimSilence(buf) {
+    let chs = [];
+    for (let c = 0; c < buf.numberOfChannels; c++) chs.push(buf.getChannelData(c));
+    let n = buf.length, sr = buf.sampleRate;
+    let peak = 0;
+    for (let i = 0; i < n; i += 4) for (let c = 0; c < chs.length; c++) { let a = Math.abs(chs[c][i]); if (a > peak) peak = a; }
+    let thr = Math.max(0.008, peak * 0.06);
+    let a = 0, b = n - 1;
+    outerA: for (; a < n; a++) for (let c = 0; c < chs.length; c++) if (Math.abs(chs[c][a]) > thr) break outerA;
+    outerB: for (; b > a; b--) for (let c = 0; c < chs.length; c++) if (Math.abs(chs[c][b]) > thr) break outerB;
+    a = Math.max(0, a - Math.round(0.012 * sr));
+    b = Math.min(n - 1, b + Math.round(0.08 * sr));
+    let len = b - a + 1;
+    if (len < sr * 0.05) return null;
+    let mono = new Float32Array(len);
+    for (let i = 0; i < len; i++) { let s = 0; for (let c = 0; c < chs.length; c++) s += chs[c][a + i]; mono[i] = s / chs.length; }
+    let fi = Math.min(len, Math.round(0.004 * sr)), fo = Math.min(len, Math.round(0.02 * sr));
+    for (let i = 0; i < fi; i++) mono[i] *= i / fi;
+    for (let i = 0; i < fo; i++) mono[len - 1 - i] *= i / fo;
+    // Even out quiet takes a little (to about -3 dBFS peak).
+    let pk = 0;
+    for (let i = 0; i < len; i++) { let v = Math.abs(mono[i]); if (v > pk) pk = v; }
+    if (pk > 0.02 && pk < 0.7) { let g = 0.7 / pk; for (let i = 0; i < len; i++) mono[i] *= g; }
+    return { data: mono, sr: sr };
+  }
+
+  // Append a take to "Your voice" and point key i at it.
+  async function voiceAppend(i, take, title) {
+    title = title || VOICE_TITLE;
+    let ctx = audioCtx();
+    let k = extras.findIndex(function (x) { return x.title === title; }) + 1;
+    if (!k && extras.length >= EXTRA_MAX) { toast('Remove an extra sound in the key map first (2 at most)', 'warn'); return false; }
+    let old = k ? extras[k - 1].buffer : null;
+    let sr = old ? old.sampleRate : take.sr;
+    let data = take.data;
+    if (take.sr !== sr) {
+      // Resample by linear interpolation (rare: only if the context's rate changed).
+      let ratio = take.sr / sr, m = Math.floor(data.length / ratio), out = new Float32Array(m);
+      for (let j = 0; j < m; j++) { let x = j * ratio, x0 = Math.floor(x), f = x - x0; out[j] = data[x0] * (1 - f) + (data[Math.min(data.length - 1, x0 + 1)] || 0) * f; }
+      data = out;
+    }
+    let gap = Math.round(0.06 * sr);
+    let at = old ? old.length + gap : Math.round(0.02 * sr);
+    let buf = ctx.createBuffer(1, at + data.length + Math.round(0.05 * sr), sr);
+    let d = buf.getChannelData(0);
+    if (old) {
+      let o = old.getChannelData(0);
+      if (old.numberOfChannels > 1) { let o2 = old.getChannelData(1); for (let j = 0; j < old.length; j++) d[j] = (o[j] + o2[j]) / 2; }
+      else d.set(o);
+    }
+    d.set(data, at);
+    let song = await loadMod('song');
+    let bytes = song.encodeWav(buf, { title: title });
+    let analysis;
+    try { analysis = await auAnalyze(buf); } catch (err) { analysis = null; }
+    if (!analysis || !analysis.peaks) analysis = { cands: [], peaks: [0], dur: buf.duration };
+    let blob = new Blob([bytes], { type: 'audio/wav' });
+    let ex;
+    if (k) {
+      ex = extras[k - 1];
+      ex.buffer = buf;
+      ex.analysis = analysis;
+      ex.blob = blob;
+      ex.mime = 'audio/wav';
+    } else {
+      ex = { id: newLocalId(), title: title, buffer: buf, analysis: analysis, origin: 'rec', blob: blob, mime: 'audio/wav',
+        color: EXTRA_COLORS[extras.length], times: new Array(36).fill(0), used: [], voice: true };
+      extras.push(ex);
+      k = extras.length;
+    }
+    ex.voice = true;
+    ex.times[i] = round(at / sr, 3);
+    state.padSrc[i] = k;
+    padReady[i] = true;
+    compactExtras();
+    kfSet(i, { len: Math.min(9.99, data.length / sr + 0.02), st: take.keepTape && kfx(i) ? kfx(i).st : 0, rev: false });
+    auStore(ex.id, { blob: blob, mime: 'audio/wav', title: title, origin: 'rec' });
+    afterExtrasChange();
+    syncEditor();
+    return true;
+  }
+
+  async function keyRecStart() {
+    if (kr.on || kr.busy) return;
+    if (!navigator.mediaDevices || !window.MediaRecorder) { toast("This browser can't record from the mic", 'warn'); return; }
+    let i = state.selected;
+    let swap = activeKind !== 'au' && !extraOf(i);
+    if (swap) {
+      let ok = false;
+      try { ok = localStorage.getItem(SWAP_OK_KEY) === '1'; } catch (err) { ok = true; }
+      if (!ok) {
+        toast('Swap: put on headphones, then hold again and sing along. The mic must not hear the song.', 'warn', 9000, {
+          label: 'Headphones on', fn: function () { try { localStorage.setItem(SWAP_OK_KEY, '1'); } catch (err) { /* ignore */ } toast('Hold the mic to swap key ' + keyLabel(state.selected), 'ok'); }
+        });
+        return;
+      }
+    }
+    kr.busy = true;
+    kr.key = i;
+    kr.swap = swap;
+    setAudioSession('play-and-record');
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: swap, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+    } catch (err) {
+      kr.busy = false;
+      setAudioSession('playback');
+      toast(err && err.name === 'NotAllowedError' ? 'Allow the microphone to record into a key' : "Couldn't open the microphone", 'warn');
+      return;
+    }
+    kr.busy = false;
+    if (kr.cancel) { kr.cancel = false; stream.getTracks().forEach(function (t) { t.stop(); }); setAudioSession('playback'); toast('Hold the mic button while you record', 'warn'); return; }
+    kr.stream = stream;
+    kr.chunks = [];
+    let mime = pickRecMime();
+    try { kr.rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream); } catch (err) { kr.rec = new MediaRecorder(stream); }
+    kr.rec.ondataavailable = function (e) { if (e.data && e.data.size) kr.chunks.push(e.data); };
+    kr.rec.onstop = keyRecFinish;
+    kr.rec.start(100);
+    kr.on = true;
+    kr.startedAt = now();
+    kr.timer = setTimeout(keyRecStop, KEYREC_MAX_S * 1000);
+    renderKeyRec();
+    // Swap: the song's moment plays (held) while you record over it.
+    if (swap) livePress(i);
+  }
+  function keyRecStop() {
+    if (kr.busy && !kr.on) { kr.cancel = true; return; }
+    if (!kr.on) return;
+    kr.on = false;
+    clearTimeout(kr.timer);
+    if (kr.swap) liveRelease(kr.key);
+    try { kr.rec.stop(); } catch (err) { keyRecFinish(); }
+    renderKeyRec();
+  }
+  async function keyRecFinish() {
+    if (kr.stream) kr.stream.getTracks().forEach(function (t) { t.stop(); });
+    kr.stream = null;
+    setAudioSession('playback');
+    let secs = (now() - kr.startedAt) / 1000;
+    if (secs < 0.25 || !kr.chunks.length) { toast('Hold the mic button while you record', 'warn'); return; }
+    let blob = new Blob(kr.chunks, { type: (kr.rec && kr.rec.mimeType) || 'audio/webm' });
+    kr.chunks = [];
+    let buf;
+    try { buf = await decodeAudio(audioCtx(), await blob.arrayBuffer()); } catch (err) { toast("Couldn't read that recording — try again", 'error'); return; }
+    let take = trimSilence(buf);
+    if (!take) { toast('Nothing heard — get closer to the mic and try again', 'warn'); return; }
+    let ok = await voiceAppend(kr.key, take);
+    if (!ok) return;
+    let label = keyLabel(kr.key);
+    if (kr.swap) {
+      // Swap through a samppl: jump to the next key the beat uses.
+      let used = state.take ? heardEvents(state.take).map(function (e) { return e.i; }) : [];
+      let next = used.filter(function (p, k) { return used.indexOf(p) === k && !extraOf(p); }).sort(function (a, b) { return a - b; })[0];
+      toast('Swapped key ' + label + ' for your voice' + (next !== undefined ? ' · next: key ' + keyLabel(next) : ''), 'ok', 5000);
+      if (next !== undefined) selectPad(next);
+    } else {
+      toast('Key ' + label + ' is your voice now · ' + round(take.data.length / take.sr, 1) + ' s', 'ok', 4000, { label: 'Hear it', fn: function () { press(kr.key, { source: 'live' }); } });
+    }
+  }
+  // Stretch ×2: the key's chop, twice as long at the same pitch (own sounds only).
+  function keyIsOwn(i) { return activeKind === 'au' || !!extraOf(i); }
+  function renderKeyRec() {
+    if (!dom.keyRecBtn) return;
+    dom.keyRecBtn.classList.toggle('is-rec', kr.on);
+    dom.keyRecBtn.setAttribute('aria-pressed', kr.on ? 'true' : 'false');
+    let song = activeKind !== 'au' && !extraOf(state.selected);
+    dom.keyRecBtn.setAttribute('data-tip', kr.on ? 'Recording · let go to stop' : (song ? 'Swap · hold and sing along (headphones) to replace this key with your voice' : 'Hold to record into this key'));
+    dom.keyRecBtn.setAttribute('aria-label', song ? 'Swap this key for your voice: hold to record' : 'Hold to record into this key');
+    if (kr.on && dom.edHelp) dom.edHelp.textContent = (kr.swap ? 'Swapping' : 'Recording into') + ' key ' + keyLabel(kr.key) + ' · let go to stop';
+  }
+  function bindKeyRec() {
+    let b = dom.keyRecBtn;
+    if (!b) return;
+    b.addEventListener('pointerdown', function (e) {
+      if (e.button !== undefined && e.button !== 0) return;
+      e.preventDefault();
+      try { b.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      keyRecStart();
+    });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (t) { b.addEventListener(t, function () { if (kr.on || kr.busy) keyRecStop(); }); });
+    // Keyboard: Enter / Space toggles.
+    b.addEventListener('click', function (e) { if (e.detail === 0) { if (kr.on) keyRecStop(); else keyRecStart(); } });
+    b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  }
+
   function recordPress(slot, padIndex) {
+    if (rec.status === 'idle') { skipNote(slot, padIndex); return; }
     if (rec.status === 'armed') {
       rec.status = 'rec';
+      clearShameless(true);
       rec.start = now();
       rec.clock = setInterval(renderRecClock, 100);
       rec.timer = setTimeout(finishRecording, CONFIG.REC_MAX_MS);
@@ -4983,7 +7059,7 @@
     let ev = slot.recEvent;
     slot.recEvent = null;
     if (!ev || ev.d !== null || ev.t === null) return; // never sounded: nothing was heard
-    ev.d = Math.max(30, Math.round(now() - rec.start - ev.t));
+    ev.d = Math.max(30, Math.round(now() - (ev.wall ? 0 : rec.start) - ev.t));
   }
 
   function finishRecording() {
@@ -5003,6 +7079,8 @@
     events.forEach(function (e) { ms = Math.max(ms, e.t + e.d); });
     state.take = { events: events, ms: ms };
     takeHistory = [];
+    laneSel = 1;
+    laneAuto = true;
     let drums = drumsAtWall(rec.start + first);
     if (drums) state.take.drums = drums;
     renderRec();
@@ -5011,7 +7089,7 @@
     let savedId = addBeat(state.take);
     if (savedId) {
       state.take.beatId = savedId;
-      if (!maybeNudge()) toast('Saved to My samppls', 'ok', 3200, { label: 'Open', fn: function () { openBeats('beats'); } });
+      if (!maybeNudge()) toast('Saved to My samppls' + (weekMsg ? ' · ' + weekMsg : ''), 'ok', 3200, { label: 'Open', fn: function () { openBeats('beats'); } });
     }
     else toast('Samppl ready — play it back or share it', 'ok');
   }
@@ -5019,6 +7097,8 @@
   function clearTake() {
     stopReplay(true);
     state.take = null;
+    laneSel = 1;
+    laneAuto = true;
     renderRec();
     saveSoon();
   }
@@ -5029,7 +7109,8 @@
     if (!readyToPlay()) return;
     if (activeKind === 'au') {
       if (loop.on) { stopReplay(); renderRec(); return; }
-      if (state.take.loop) { startLoop(false); return; }
+      // A looped samppl plays its song if it has one, else it loops.
+      if (state.take.loop) { startLoop(false, { song: !!songPlan(state.take) }); return; }
       audioPlayTake();
       return;
     }
@@ -5454,6 +7535,10 @@
   function showRemixNudge() {
     if (!state.take) return;
     let whose = shareBy ? '@' + shareBy + '\'s' : 'their';
+    if (shareLine.noRemix && bootFromShare) {
+      toast((shareBy ? '@' + shareBy : 'They') + ' asked not to remix this one · make your own from the sound', 'ok', 7000);
+      return;
+    }
     if (activeKind === 'au' && dom.takeLayer) {
       dom.takeLayer.classList.add('is-nudge');
       toast('Your turn — play over ' + whose + ' beat', 'ok', 7000, { label: 'Play over it', fn: function () { dom.takeLayer.classList.remove('is-nudge'); toggleLayer(); } });
@@ -5832,6 +7917,7 @@
     if (auth.menuOpen && event.key === 'Escape') { event.preventDefault(); closeMenu(); return; }
     if (metro.popOpen && event.key === 'Escape') { event.preventDefault(); closeMetroPop(); return; }
     if (groove.popOpen && event.key === 'Escape') { event.preventDefault(); closeDrumPop(); return; }
+    if (shape.popOpen && event.key === 'Escape') { event.preventDefault(); closeShapePop(); return; }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (isTyping(event.target)) return;
     if (SITE_MODE === 'landing' && demoEngine && event.key === 'Enter') return;
@@ -5845,7 +7931,14 @@
       let tag = event.target && event.target.tagName;
       if (tag === 'BUTTON' || tag === 'A') return; // let focused buttons work
       event.preventDefault();
-      if (!event.repeat) toggleRec();
+      if (event.repeat) return;
+      // While a loop of your own sound plays, Enter keeps it as a section.
+      if (loop.on && !loop.song && activeKind === 'au' && state.take) {
+        if (loop.overdub) finishPass(true);
+        keepSection();
+        return;
+      }
+      toggleRec();
       return;
     }
     if (event.key === ' ' || event.code === 'Space' || event.key === 'Escape') {
@@ -5853,12 +7946,34 @@
       if (!event.repeat) stopAll();
       return;
     }
+    // - and = : swing down / up.
+    if (event.code === 'Minus' || event.code === 'Equal') {
+      event.preventDefault();
+      stepSwing(event.code === 'Minus' ? -1 : 1);
+      return;
+    }
+    // Arrows while a key is held: shape that key (Tape, nudge, trim).
+    if (/^Arrow(Up|Down|Left|Right)$/.test(event.key) || event.code === 'Backslash' || event.code === 'BracketRight') {
+      let held = heldPad();
+      if (held !== -1) {
+        event.preventDefault();
+        let what = event.code === 'Backslash' ? 'rev' : event.code === 'BracketRight' ? 'ring' : event.key;
+        shapeHeldKey(held, what, event.shiftKey);
+        return;
+      }
+      laneKey(event);
+      if (event.code === 'Backslash' || event.code === 'BracketRight') return;
+    }
+    if (laneKey(event)) return;
     let padIndex = padFromChar(charFromEvent(event));
     if (padIndex === -1) return;
     event.preventDefault();
     if (event.repeat || downKeys[padIndex]) return;
     downKeys[padIndex] = true;
+    lastDownPad = padIndex;
     setDown(padIndex, true);
+    // Shift + a key of your own sound: note repeat on the grid.
+    if (event.shiftKey && kfOwnKey(padIndex) && startRoll(padIndex)) return;
     livePress(padIndex);
   }
 
@@ -5868,10 +7983,153 @@
     if (padIndex === -1 || !downKeys[padIndex]) return;
     delete downKeys[padIndex];
     setDown(padIndex, false);
+    if (stopRoll(padIndex)) return;
     liveRelease(padIndex);
   }
 
+  // The key being held right now (the latest one pressed), or -1.
+  let lastDownPad = -1;
+  function heldPad() {
+    if (lastDownPad !== -1 && downKeys[lastDownPad]) return lastDownPad;
+    let ks = Object.keys(downKeys);
+    return ks.length ? Number(ks[ks.length - 1]) : -1;
+  }
+
+  /* Hold a key and use the arrows, like a hardware sampler's knobs:
+     ↑ ↓     Tape, one semitone (your own sounds)
+     ← →     move the start (10 ms on your own sounds, 0.1 s on a song)
+     Shift ← →  trim where the chop stops (50 ms)
+     Shift ↑ ↓  stretch it longer or shorter, same pitch
+     \       reverse the key
+     ]       let it ring (the next hit doesn't cut it) or cut off */
+  function shapeHeldKey(i, what, shift) {
+    selectPad(i);
+    let own = kfOwnKey(i);
+    if ((what === 'ArrowLeft' || what === 'ArrowRight') && !shift) {
+      let d = what === 'ArrowLeft' ? -1 : 1;
+      if (!own) { nudge(d * 0.1); return; }
+      let ex = extraOf(i);
+      let dur = ex ? ex.buffer.duration : state.duration;
+      let t = round(clamp(keyTime(i) + d * 0.01, 0, Math.max(0, dur - 0.05)), 3);
+      if (ex) ex.times[i] = t; else state.times[i] = t;
+      positionMarks();
+      updatePadPositions();
+      afterKeyShape(i, null);
+      return;
+    }
+    if (!own) {
+      toast('Tape, reverse and trim work on your own sounds — record or upload one', 'warn');
+      return;
+    }
+    let f = kfx(i) || { st: 0, rev: false, ring: false, len: 0, sx: 0 };
+    let msg;
+    if ((what === 'ArrowUp' || what === 'ArrowDown') && shift) {
+      f = setStretch(i, (f.sx || 1) * (what === 'ArrowUp' ? 1.1 : 1 / 1.1));
+      msg = 'Key ' + keyLabel(i) + (f && f.sx ? ' · stretched ×' + f.sx + ', same pitch' : ' · not stretched');
+    } else if (what === 'ArrowUp' || what === 'ArrowDown') {
+      f = kfSet(i, { st: f.st + (what === 'ArrowUp' ? 1 : -1) });
+      let st = f ? f.st : 0;
+      msg = 'Key ' + keyLabel(i) + ' · tape ' + (st > 0 ? '+' : st < 0 ? '−' : '') + Math.abs(st) + (st === -5 ? ' (45 at 33)' : '');
+    } else if (what === 'rev') {
+      f = kfSet(i, { rev: !f.rev });
+      msg = 'Key ' + keyLabel(i) + (f && f.rev ? ' plays backwards' : ' plays forwards');
+    } else if (what === 'ring') {
+      f = kfSet(i, { ring: !f.ring });
+      msg = 'Key ' + keyLabel(i) + (f && f.ring ? ' rings on · the next hit won\'t cut it' : ' cuts off · the next hit stops it');
+    } else {
+      let base = f.len || chopLenOf(i);
+      f = kfSet(i, { len: base + (what === 'ArrowLeft' ? -0.05 : 0.05) });
+      msg = 'Key ' + keyLabel(i) + ' · stops after ' + (f && f.len ? f.len.toFixed(2) + ' s' : 'its chop');
+    }
+    afterKeyShape(i, msg);
+  }
+
+  // A key was reshaped: retune what's sounding, redraw, save, and let you hear it.
+  function afterKeyShape(i, msg) {
+    let rate = kfRate(i);
+    if (au.ctx) au.voices.forEach(function (v) {
+      if (v.done || v.pad !== i || v.rev) return;
+      try { v.src.playbackRate.setTargetAtTime(rate, au.ctx.currentTime, 0.01); } catch (err) { /* ignore */ }
+    });
+    renderPadFx();
+    syncEditor();
+    if (kfOwnKey(i)) { renderWaveImage(); showWholeBlock(i); }
+    saveSoon();
+    if (msg) toast(msg);
+    if (!downKeys[i]) hearKey(i);
+  }
+
+  // Play a key as it sounds now. A stretched key waits for its stretch and plays whole.
+  function hearKey(i) {
+    let f = kfx(i);
+    if (!f || (!f.sx && !f.len)) { preview(i); return; }
+    if (!f.sx || !kfOwnKey(i)) {
+      press(i, { source: 'preview', dur: Math.min(4000, Math.max(300, chopLenOf(i) / kfRate(i) * 1000)) });
+      return;
+    }
+    makeStretch(i).then(function () {
+      let s = keyVoiceSpec(i);
+      let ms = s && s.sx ? Math.min(4000, Math.max(600, s.trim / s.rate * 1000)) : 600;
+      press(i, { source: 'preview', dur: ms });
+    });
+  }
+
+  // Stretch key i to sx (1 = as recorded), within what a key can hold (10 s).
+  function setStretch(i, sx) {
+    let len = chopLenOf(i);
+    sx = clamp(sx, SX_MIN, Math.min(SX_MAX, 9.95 / Math.max(0.05, len)));
+    let f = kfSet(i, { sx: sx });
+    renderPadFx();
+    syncEditor();
+    return f;
+  }
+
+  /* Note repeat (hold Shift and a key of your own sound): the key rolls on
+     the grid — Snap's 1/16 or 1/8 (1/16 when Snap is off), with swing — for
+     as long as you hold it, like an MPC's Note Repeat. Hits are scheduled
+     on the audio clock a few ms ahead, so they land exactly on the grid. */
+  const rolls = {};   // pad -> { timer, k }
+  function startRoll(pad) {
+    let ctx = audioCtx();
+    if (!ctx || !(au.buffer || extraOf(pad)) || !gatePassed || !started) return false;
+    onFirstPlay();
+    let div = metro.snap || 16;
+    let sub = (60 / (metro.bpm || 100)) * (4 / div);
+    let anchor, k;
+    if (clockOn() && metro.lastClick) {
+      anchor = metro.lastClick;
+      k = Math.ceil((ctx.currentTime + 0.004 - anchor) / sub);
+    } else {
+      anchor = ctx.currentTime + 0.01;
+      k = 0;
+    }
+    let r = { k: k, timer: 0 };
+    function tick() {
+      let horizon = ctx.currentTime + 0.045;
+      for (let guard = 0; guard < 8; guard++) {
+        let t = anchor + r.k * sub + ((r.k & 1) ? swingOff(sub, div) : 0);
+        if (t > horizon) break;
+        r.k += 1;
+        if (t < ctx.currentTime - 0.004) continue;
+        audioPress(pad, { source: 'live', dur: Math.max(40, Math.round(sub * 920)), atCtx: t,
+          snapAt: now() + (t - ctx.currentTime) * 1000 });
+      }
+    }
+    tick();
+    r.timer = setInterval(tick, 12);
+    rolls[pad] = r;
+    return true;
+  }
+  function stopRoll(pad) {
+    let r = rolls[pad];
+    if (!r) return false;
+    clearInterval(r.timer);
+    delete rolls[pad];
+    return true;
+  }
+
   function releaseEverything() {
+    Object.keys(rolls).forEach(function (k) { stopRoll(Number(k)); });
     Object.keys(downKeys).forEach(function (k) {
       let i = Number(k);
       delete downKeys[k];
@@ -6190,7 +8448,8 @@
     return { events: events, ms: ms };
   }
 
-  function serialize(includeTake) {
+  // linear: the take as one stretch of hits (Daily posts), never the build.
+  function serialize(includeTake, linear) {
     let data = {
       v: 2,
       id: state.videoId,
@@ -6209,13 +8468,29 @@
       });
     }
     if (includeTake && state.take) {
-      // What the link plays: muted layers stay home, a loop goes out repeated.
-      let st = shareTakeOf(state.take);
-      data.k = encodeTake(st);
-      if (layerCount(state.take) > 1) data.le = layerString(st.events);
+      if (remix.of && remix.vid === state.videoId) data.rf = remix.of;
+      if (!remixAllowed()) data.nr = 1;
+      if (!linear && isStructured(state.take)) {
+        // A build goes out whole: every lane and pattern, the sections and the song.
+        data.k = encodeTake(state.take);
+        if (layerCount(state.take) > 1) data.le = laneString(state.take.events);
+        Object.assign(data, takeStructure(state.take));
+      } else {
+        // What the link plays: muted layers stay home, a loop goes out repeated.
+        let st = shareTakeOf(state.take);
+        data.k = encodeTake(st);
+        if (layerCount(state.take) > 1) data.le = layerString(st.events);
+      }
       let dr = state.take.drums;
-      if (dr && dr.p && dr.bpm) data.dr = { p: dr.p, bpm: Math.round(dr.bpm * 10) / 10, ph: Math.max(0, Math.min(15, Math.round(dr.ph || 0))) };
+      if (dr && dr.p && dr.bpm) {
+        data.dr = { p: dr.p, bpm: Math.round(dr.bpm * 10) / 10, ph: Math.max(0, Math.min(15, Math.round(dr.ph || 0))) };
+        if (SWING_STEPS.indexOf(dr.sw) > 0) data.dr.sw = dr.sw;
+      }
     }
+    let kf = kfEncode();
+    if (kf) data.kf = kf;
+    let fxc = shapeCode(state.fx);
+    if (fxc) data.fx = fxc;
     if (kindOf(state.videoId) === 'sc' && artCache[state.videoId]) data.a = artCache[state.videoId];
     return data;
   }
@@ -6264,7 +8539,11 @@
       if (L.take && raw.dr && typeof raw.dr === 'object' && ['boombap', 'lofi', 'trap', 'house'].indexOf(raw.dr.p) !== -1 &&
           Number(raw.dr.bpm) >= 40 && Number(raw.dr.bpm) <= 240 && Number.isInteger(raw.dr.ph) && raw.dr.ph >= 0 && raw.dr.ph <= 15) {
         L.take.drums = { p: raw.dr.p, bpm: Number(raw.dr.bpm), ph: raw.dr.ph };
+        if (SWING_STEPS.indexOf(raw.dr.sw) > 0) L.take.drums.sw = raw.dr.sw;
       }
+      if (L.take) applyStructure(L.take, raw);
+      L.kf = kfDecode(raw.kf);
+      if (raw.fx) L.fx = parseShape(raw.fx);
       return L;
     }
     // v1: 16 pads in 1234/QWER/ASDF/ZXCV order.
@@ -6295,12 +8574,19 @@
     let data = serialize(true);
     data.o = state.origTimes.map(function (t) { return round(t, 2); }); // local only, not in share links
     data.ul = userChoseLayout ? 1 : 0; // local only: remember explicit 16/36 toggle
-    if (state.take && state.take.loop) { data.lp = state.take.loopMs; data.ly = state.take.layers || 1; }  // local only
+    delete data.nr;
+    if (!data.rf && remix.of && remix.vid === state.videoId && state.take) data.rf = remix.of;
     if (state.take) {
-      // Local only: every hit (muted layers too), which layer each is on, and what's muted.
+      // Every hit (muted lanes and other patterns too), which lane each is on, and the build.
+      delete data.lp; delete data.pe; delete data.pk; delete data.lm; delete data.dm; delete data.sc; delete data.sg;
       data.k = encodeTake(state.take);
-      if (layerCount(state.take) > 1) data.le = state.take.events.map(function (e) { return Math.min(35, layerOf(e)).toString(36); }).join('');
-      if (takeMuted(state.take).length) data.lm = takeMuted(state.take).slice();
+      if (layerCount(state.take) > 1) data.le = laneString(state.take.events); else delete data.le;
+      Object.assign(data, takeStructure(state.take));
+      if (state.take.loop) data.ly = state.take.layers || 1;
+      if (state.take.drums && state.take.drums.p) {
+        data.dr = { p: state.take.drums.p, bpm: Math.round(state.take.drums.bpm * 10) / 10, ph: Math.max(0, Math.min(15, Math.round(state.take.drums.ph || 0))) };
+        if (SWING_STEPS.indexOf(state.take.drums.sw) > 0) data.dr.sw = state.take.drums.sw;
+      }
     }
     try { localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(data)); } catch (err) { /* blocked */ }
   }
@@ -6317,6 +8603,14 @@
       if (layout) {
         shareBy = typeof shared.by === 'string' ? shared.by : null;
         shareFlips = Number(shared.flips) > 0 ? Math.floor(Number(shared.flips)) : 0;
+        shareLine = {
+          sid: typeof shared.sid === 'string' ? shared.sid : null,
+          parent: shared.parent && typeof shared.parent.id === 'string' ? { id: shared.parent.id, by: typeof shared.parent.by === 'string' ? shared.parent.by : null } : null,
+          remixes: Number(shared.remixes) > 0 ? Math.floor(Number(shared.remixes)) : 0,
+          gen: Number(shared.gen) > 1 ? Math.floor(Number(shared.gen)) : 1,
+          noRemix: shared.data.nr === 1
+        };
+        if (shareLine.sid && layout.take && !shareLine.noRemix) remix = { of: shareLine.sid, vid: layout.videoId };
         if (shared.data.a && kindOf(layout.videoId) === 'sc') artCache[layout.videoId] = String(shared.data.a);
         return { layout: layout, fromShare: true };
       }
@@ -6343,7 +8637,9 @@
           if (layout.take && typeof parsed.le === 'string' && parsed.le.length === layout.take.events.length) {
             layout.take.events.forEach(function (e, k) { let l = parseInt(parsed.le.charAt(k), 36); if (l > 1) e.l = l; });
             if (Array.isArray(parsed.lm)) layout.take.muted = parsed.lm.filter(function (l) { return l >= 1 && l <= 35; });
+            applyStructure(layout.take, parsed);
           }
+          if (typeof parsed.rf === 'string' && /^[A-Za-z0-9]{6,16}$/.test(parsed.rf)) remix = { of: parsed.rf, vid: layout.videoId };
           if (parsed && parsed.ul) {
             userChoseLayout = true;
           } else if (!layout.take) {
@@ -6403,7 +8699,7 @@
   // With a samppl on the keys, Share opens a small menu (link, video, MIDI);
   // without one it just sends the link, as before.
   function onShare() {
-    if (activeKind !== 'none' && state.duration && hasTakeHits()) { toggleShareMenu(); return; }
+    if (activeKind !== 'none' && state.duration && (hasTakeHits() || exportable())) { toggleShareMenu(); return; }
     shareLink();
   }
 
@@ -6449,6 +8745,20 @@
     if (state.videoId && state.duration) shortLink(serialize(true));
   }
 
+  // Credit line for a song flip: the source and the moments the beat uses.
+  function shareCredit(data) {
+    if (!data || !data.id || kindOf(data.id) === 'au' || !data.k) return '';
+    let seen = [];
+    String(data.k).split(',').forEach(function (tok) {
+      let i = parseInt(tok, 36);
+      if (i >= 0 && i < 36 && seen.indexOf(i) === -1) seen.push(i);
+    });
+    let times = seen.map(function (i) { return Number(data.p && data.p[i]) || 0; }).sort(function (a, b) { return a - b; });
+    if (!times.length) return '';
+    let shown = times.slice(0, 4).map(function (t) { return formatTime(t, 0); }).join(', ') + (times.length > 4 ? '…' : '');
+    return 'Samples: ' + (kindOf(data.id) === 'sc' ? 'SoundCloud' : 'YouTube') + ' at ' + shown;
+  }
+
   async function shareData(data, hasTake, name) {
     let url = await shortLink(data);
     if (!url) {
@@ -6459,6 +8769,8 @@
     let text = hasTake
       ? 'I made a samppl out of "' + name + '" — give it a go <3'
       : 'I turned "' + name + '" into a keyboard — try it:';
+    let credit = shareCredit(data);
+    if (credit) text += ' · ' + credit;
     if (navigator.share && IS_TOUCH) {
       try { await navigator.share({ title: 'samppl', text: text, url: url }); return; } catch (err) {
         if (err && err.name === 'AbortError') return;
@@ -6478,8 +8790,8 @@
   function cacheDom() {
     [
       'gate', 'gateBtn', 'gateBtnLabel', 'gateTitle', 'gateSub', 'gateEyebrow', 'gateNote', 'ambient', 'omnibox', 'omniInput', 'omniPanel',
-      'shareBtn', 'shareLabel', 'settingsBtn', 'videoTitle', 'videoSub', 'timeline', 'tlTrack', 'tlEnd',
-      'edKey', 'edTime', 'nudgeDown', 'nudgeUp', 'captureBtn', 'recBtn', 'recLabel', 'takeBar', 'takePlay',
+      'shareBtn', 'shareLabel', 'settingsBtn', 'videoTitle', 'videoSub', 'timeline', 'tlMap', 'mapSlot', 'tlOver', 'tlOverWave', 'tlWin', 'tlTrack', 'tlEnd', 'tlStart', 'tlFit',
+      'edKey', 'edTime', 'nudgeDown', 'nudgeUp', 'captureBtn', 'edFx', 'revKey', 'ringKey', 'metroSwing', 'recBtn', 'recLabel', 'skipBtn', 'metroMidi', 'metroLink', 'menuWrapped', 'menuPro', 'keyRecBtn', 'storyBA', 'storyBAWrap', 'shareRemixItem', 'shareRemixSub', 'takeBar', 'takePlay',
       'takePlayLabel', 'takeLen', 'takeClear', 'lengthSeg', 'layoutSeg', 'shuffleBtn', 'board', 'hint',
       'focusShield', 'toast', 'scScreen', 'saveKeys', 'keysBtn', 'keysCount', 'beatsTitle', 'emptyTitle', 'emptyText', 'resetKey', 'resetAll', 'edHelp', 'topSignIn', 'topSignInLabel', 'beatsBtn', 'beatsCount', 'beatsSheet', 'beatsClose', 'beatList',
       'beatsEmpty', 'beatsStart', 'beatsSub', 'beatsSignIn', 'beatsFootText', 'settingsAvatar', 'userMenu',
@@ -6488,7 +8800,8 @@
       'authEmail', 'authEmailBtn', 'authSentTo', 'authBack', 'nameForm', 'nameInput', 'nameHint', 'nameSave',
       'nameSignOut', 'authOr', 'authDevLink',
       'metroWrap', 'metroPill', 'metroToggle', 'metroToggleLabel', 'metroDot', 'metroBpmTxt', 'metroOpen', 'metroPop',
-      'metroBeats', 'metroTap', 'metroDown', 'metroUp', 'metroInput', 'metroAccent', 'metroVol', 'metroSnap',
+      'edSrc', 'metroBeats', 'metroTap', 'metroDown', 'metroUp', 'metroInput', 'metroAccent', 'metroVol', 'metroSnap',
+      'shapeWrap', 'shapePill', 'shapeOpen', 'shapeName', 'shapePop', 'shapeColour', 'shapeEras', 'shapeSpace', 'shapeNote', 'shapeReset',
       'drumWrap', 'drumPill', 'drumOpen', 'drumDot', 'drumName', 'drumPop', 'drumPats', 'drumVol', 'drumNote', 'drumToggle', 'drumToggleLabel',
       'srcBar', 'barUpload', 'barRecord', 'barSong', 'barResume',
       'appLoader', 'loaderFill', 'loaderCaption',
@@ -6497,7 +8810,7 @@
       'srcTabs', 'addSheet', 'addSheetSub', 'addSheetNote', 'addSheetClose',
       'infoTabs', 'tabKeymap', 'tabLayers', 'layersCount', 'layersPanel', 'lyList', 'lyRoll', 'lyHint', 'lyDelete',
       'moreBtn', 'moreLabel',
-      'shareMenu', 'shareLinkItem', 'shareVideoItem', 'shareVideoSub', 'shareMidiItem',
+      'shareMenu', 'shareLinkItem', 'shareVideoItem', 'shareVideoSub', 'shareMidiItem', 'shareKitItem', 'shareKeyItem', 'shareKeySub', 'shareFolderItem', 'shareFolderSub',
       'story', 'storyCanvas', 'storyHelp', 'storyRec', 'storyRecLabel', 'storyDone', 'storySave', 'storyShare', 'storyClose',
       'dailyBtn', 'dailyNum', 'dailyDot'
     ].forEach(function (id) { dom[id] = $(id); });
@@ -6572,6 +8885,9 @@
         button.appendChild(meter);
         let name = el('span', 'pad-name');
         button.appendChild(name);
+        let fxTag = el('span', 'pad-fx');
+        fxTag.setAttribute('aria-hidden', 'true');
+        button.appendChild(fxTag);
         let col = row.indexOf(ch);
         button.style.setProperty('--wd', ((col / Math.max(1, row.length - 1)) * 0.42 + r * 0.07).toFixed(3) + 's');
         button.style.setProperty('--md', (-((i * 0.37) % 1)).toFixed(2) + 's');
@@ -6582,7 +8898,7 @@
         button.addEventListener('contextmenu', function (e) { e.preventDefault(); });
         if (warmupRun.active && !padReady[i]) button.classList.add('is-warming');
         rowEl.appendChild(button);
-        padEls[i] = { el: button, pos: dot, name: name };
+        padEls[i] = { el: button, pos: dot, name: name, fx: fxTag };
       });
       dom.board.appendChild(rowEl);
     });
@@ -6615,6 +8931,7 @@
     for (let k = 0; k < starterInfo.times.length; k++) if (starterInfo.times[k] <= t + 0.002) s = k;
     return s;
   }
+  function starterTimes(ex) { return ex.kitTimes || (ex.kitTimes = ex.times.slice()); }
   function renderPadNames() {
     Object.keys(padEls).forEach(function (k) {
       let p = padEls[k];
@@ -6626,11 +8943,35 @@
         let s = starterSliceOf(state.times[i]);
         if (s >= 0) { nm = starterInfo.names[s] || ''; role = starterInfo.roles[s] || ''; }
       }
+      let ex = extraOf(i);
+      if (ex && ex.inKey && ex.names) {
+        // Bass & keys: the slice this key points at, by its start time.
+        let t = ex.times[i], best = -1;
+        for (let k = 0; k < 36; k++) if (Math.abs((starterTimes(ex)[k] || -9) - t) < 0.01) { best = k; break; }
+        if (best >= 0) { nm = ex.names[best] || ''; role = ''; }
+      }
       p.name.textContent = nm;
       p.el.classList.toggle('has-name', !!nm);
       if (role) p.el.setAttribute('data-role', role); else p.el.removeAttribute('data-role');
       p.el.style.setProperty('--c', ROLE_COLORS[role] || padColor(i));
       p.el.setAttribute('aria-label', 'Key ' + keyLabel(i) + (nm ? ', ' + nm : ''));
+    });
+    renderPadFx();
+  }
+
+  // A shaped key shows how: its tape in semitones and ◂ when it plays backwards.
+  function renderPadFx() {
+    Object.keys(padEls).forEach(function (k) {
+      let p = padEls[k];
+      if (!p.fx) return;
+      let f = kfOwnKey(Number(k)) ? kfx(Number(k)) : null;
+      let txt = '';
+      if (f && f.st) txt += (f.st > 0 ? '+' : '−') + Math.abs(f.st);
+      if (f && f.rev) txt += (txt ? ' ' : '') + '◂';
+      if (f && f.ring) txt += (txt ? ' ' : '') + '~';
+      if (f && f.sx) txt += (txt ? ' ' : '') + '×' + f.sx;
+      p.fx.textContent = txt;
+      p.el.classList.toggle('has-fx', !!txt);
     });
   }
 
@@ -6644,17 +8985,21 @@
       let mark = el('span', 'tl-mark');
       mark.style.setProperty('--c', padColor(i));
       mark.setAttribute('data-key', keyLabel(i));
-      dom.tlTrack.appendChild(mark);
+      tlLayer().appendChild(mark);
       markEls[i] = mark;
     });
     if (!headEls.length) {
       for (let v = 0; v < CONFIG.VOICES; v++) {
         let head = el('span', 'tl-head');
-        dom.tlTrack.appendChild(head);
+        tlLayer().appendChild(head);
         headEls.push(head);
       }
     }
-    dom.tlEnd.textContent = formatTime(srcDuration(), 0);
+    // A different sound (or source tab) starts zoomed out; the same one keeps its view.
+    let vk = state.videoId + ':' + tlSrc + ':' + round(srcDuration(), 2);
+    if (vk !== tlViewFor) { tlViewFor = vk; tlView.z = 1; tlView.o = 0; mapEnd = 1; }
+    setView(tlView.z, tlView.o);
+    warmStretches();
     positionMarks();
     drawTlWave();
     renderSrcTabs();
@@ -6684,6 +9029,7 @@
     let index = state.selected;
     Object.keys(padEls).forEach(function (k) { padEls[k].el.classList.toggle('is-selected', Number(k) === index); });
     Object.keys(markEls).forEach(function (k) { markEls[k].classList.toggle('is-selected', Number(k) === index); });
+    keepKeyInView(index);
     syncEditor();
   }
 
@@ -6694,14 +9040,178 @@
     let ex = extraOf(i);
     let dur = ex ? ex.buffer.duration : state.duration;
     dom.edKey.textContent = keyLabel(i);
+    let canDrag = dragOutReady() && exportable() && !ex;
+    dom.edKey.draggable = canDrag;
+    dom.edKey.classList.toggle('is-drag', canDrag);
+    if (canDrag) dom.edKey.setAttribute('data-tip', 'Drag me to your desktop or DAW · a 24-bit WAV'); else dom.edKey.removeAttribute('data-tip');
     dom.edTime.textContent = dur ? formatTime(keyTime(i), 1) : '–:––';
     // Extra keys have no saved start to return to, so they get no reset.
     let moved = !ex && !!state.duration && isMoved(i);
     dom.resetKey.hidden = !moved;
     // "Use video spot" only makes sense for a main key of a song: never for an extra key.
-    dom.captureBtn.hidden = !!ex;
-    dom.edHelp.textContent = ex ? 'Drag its mark or nudge it' : moved ? 'Moved · it started at ' + formatTime(state.origTimes[i], 1) : 'Drag its mark to move it';
+    // Your own sound: no video spot to use, but Tape, Reverse and Trim.
+    let own = kfOwnKey(i);
+    dom.captureBtn.hidden = !!ex || activeKind === 'au';
+    if (dom.edSrc) {
+      let href = !ex && activeKind !== 'au' && dur ? sourceUrl(i) : '';
+      dom.edSrc.hidden = !href;
+      if (href) dom.edSrc.href = href;
+    }
+    let f = own ? kfx(i) : null;
+    if (dom.edFx) {
+      dom.edFx.hidden = !own || !dur;
+      dom.revKey.setAttribute('aria-pressed', f && f.rev ? 'true' : 'false');
+      if (dom.ringKey) dom.ringKey.setAttribute('aria-pressed', f && f.ring ? 'true' : 'false');
+    }
+    let tail = f && f.len ? ' · stops after ' + f.len.toFixed(2) + ' s' : '';
+    dom.edHelp.textContent = own
+      ? (moved ? 'Moved · it started at ' + formatTime(state.origTimes[i], 1) + tail : (IS_MOBILE ? 'Drag it ↔ to move, ↕ for pitch · pinch it to stretch' : 'Drag it ↔ to move, ↕ for pitch · pull its end · scroll on it to stretch, off it to zoom'))
+      : (moved ? 'Moved · it started at ' + formatTime(state.origTimes[i], 1) : 'Drag it to move · pull its end to set how long it plays');
     dom.resetAll.hidden = !state.duration || !activeList().some(isMoved);
+    if (dom.keyRecBtn) { dom.keyRecBtn.hidden = !dur; renderKeyRec(); }
+    renderSpan();
+  }
+
+  /* The selected key on the key map, as a block from where it starts to where
+     it stops. Drag the block to move the key, pull its end to trim it, and
+     scroll on it (pinch on a phone, Shift + ↑↓ while holding the key) to
+     stretch it at the same pitch. The block and the wave in it grow to the
+     new length, over whatever comes after.
+     Double-click it to undo the stretch, then the trim. */
+  let spanEl = null;
+  function sxOf(i) { let f = kfOwnKey(i) ? kfx(i) : null; return f && f.sx ? f.sx : 1; }
+  function shownLen(i) { return chopLenOf(i) * sxOf(i); }
+  // The selected key's block on this map: where it starts, its chop in the
+  // sound, and the stretch it's drawn at (which glides to the real one).
+  function selBlock() {
+    let i = state.selected, dur = srcDuration();
+    if (!dur || (state.padSrc[i] || 0) !== tlSrc) return null;
+    let a = keyTime(i);
+    return { i: i, a: a, len: Math.max(0.01, Math.min(chopLenOf(i), dur - a)), sx: easeSx(i) };
+  }
+  const sxShow = { i: -1, v: 1, raf: 0 };
+  function easeSx(i) {
+    let to = sxOf(i);
+    if (sxShow.i !== i || reducedMotion() || document.hidden) { sxShow.i = i; sxShow.v = to; }
+    else if (sxShow.v !== to && !sxShow.raf) {
+      sxShow.raf = requestAnimationFrame(function () {
+        sxShow.raf = 0;
+        let goal = sxOf(sxShow.i);
+        sxShow.v = Math.abs(goal - sxShow.v) < 0.006 ? goal : sxShow.v + (goal - sxShow.v) * 0.35;
+        renderSpan();
+      });
+    }
+    return sxShow.v;
+  }
+  function renderSpan() {
+    if (!dom.tlTrack) return;
+    if (!spanEl) {
+      spanEl = el('div', 'tl-span');
+      spanEl.innerHTML = '<span class="tl-span-tag"></span><span class="tl-span-end" aria-hidden="true"></span>';
+      tlLayer().appendChild(spanEl);
+    }
+    let i = state.selected;
+    let ex = extraOf(i);
+    let dur = ex ? ex.buffer.duration : state.duration;
+    let show = !!dur && (state.padSrc[i] || 0) === tlSrc;
+    let B = show ? selBlock() : null;
+    // A block stretched past the end of the sound gets the room it needs.
+    let end = B ? Math.max(1, (B.a + B.len * B.sx) / dur) : 1;
+    if (Math.abs(end - mapEnd) > 1e-6) {
+      let full = mapFull();
+      mapEnd = end;
+      setView(full ? 0 : tlView.z, tlView.o, true);    // comes back here
+      return;
+    }
+    spanEl.hidden = !show;
+    if (!show) { labelMarks(); return; }
+    let own = kfOwnKey(i);
+    let f = own ? kfx(i) : null;
+    let t0 = keyTime(i);
+    let len = Math.max(0.01, Math.min(chopLenOf(i), dur - t0));
+    let sx = f && f.sx ? f.sx : 1;
+    spanEl.style.left = (t0 / dur * 100) + '%';
+    spanEl.style.width = (len * B.sx / dur * 100) + '%';
+    spanEl.style.setProperty('--c', padColor(i));
+    spanEl.classList.toggle('is-own', own);
+    spanEl.classList.toggle('is-thin', len * B.sx / dur * tlView.z * dom.tlTrack.clientWidth < 18);
+    let fl = kfx(i);
+    spanEl.classList.toggle('is-trimmed', !!(fl && fl.len));
+    let st = f && f.st ? f.st : 0;
+    let plays = len * sx / kfRate(i);
+    let bits = [];
+    if (st) bits.push((st > 0 ? '+' : '−') + Math.abs(st));
+    if (sx !== 1) bits.push('×' + sx);
+    // A song key on Hold with no end of its own plays for as long as you hold it.
+    if (own || (fl && fl.len) || state.length) bits.push(plays.toFixed(2) + ' s');
+    spanEl.firstChild.textContent = bits.join(' · ');
+    labelMarks();
+    if (mapDocked || ex) drawTlWave();
+  }
+  function onSpanDbl() {
+    let i = state.selected;
+    let f = kfx(i);
+    if (!f) return;
+    if (f.sx && kfOwnKey(i)) { kfSet(i, { sx: 0 }); afterKeyShape(i, 'Key ' + keyLabel(i) + ' · stretch off'); }
+    else if (f.len) { kfSet(i, { len: 0 }); afterKeyShape(i, 'Key ' + keyLabel(i) + ' · its own end is off · it follows Sound again'); }
+    else if (f.st && kfOwnKey(i)) { kfSet(i, { st: 0 }); afterKeyShape(i, 'Key ' + keyLabel(i) + ' · pitch back to normal'); }
+  }
+
+  // Scroll on the selected key's block (or pinch on a trackpad): stretch it.
+  // It rests at ×1 on the way past, so "as recorded" is easy to find again.
+  let wheelAcc = { i: -1, at: 0, v: 0 };
+  let wheelTimer = 0;
+  let wheelZoomAt = 0;
+  function onTimelineWheel(e) {
+    let i = state.selected;
+    let mult = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+    let dy = e.deltaY * mult, dx = e.deltaX * mult;
+    if ((!dy && !dx) || !state.duration) return;
+    // Pinch on a trackpad, or Ctrl/⌘ + scroll: zoom in or out where you point.
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      hideHover();
+      zoomAt(tlView.z * Math.exp(-dy * 0.01), timeFromPointer(e).frac);
+      return;
+    }
+    // Sideways (or Shift + scroll) while zoomed: slide along the sound.
+    if (!mapFull() && (Math.abs(dx) > Math.abs(dy) || e.shiftKey)) {
+      e.preventDefault();
+      let d = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+      setView(tlView.z, tlView.o + d / Math.max(1, dom.tlTrack.clientWidth) / tlView.z);
+      return;
+    }
+    if (!dy) return;
+    // On the selected key's block (a thin one has some slack) it stretches; anywhere else it zooms.
+    let onSel = false;
+    if (spanEl && !spanEl.hidden) {
+      let r = spanEl.getBoundingClientRect();
+      let slack = Math.max(0, 16 - r.width / 2);
+      onSel = e.clientX >= r.left - slack && e.clientX <= r.right + slack;
+    }
+    // One scroll does one thing, even if the block shrinks away from (or zooms in under) the pointer.
+    let wt = Date.now();
+    if (wheelAcc.i === i && wt - wheelAcc.at < 400) onSel = true;
+    else if (wt - wheelZoomAt < 400) onSel = false;
+    if (!onSel || !kfOwnKey(i)) {
+      if (dy > 0 && mapFull()) return;             // already the whole sound: let the page scroll
+      e.preventDefault();
+      wheelZoomAt = wt;
+      hideHover();
+      zoomAt(tlView.z * Math.exp(-dy * 0.0025), timeFromPointer(e).frac);
+      return;
+    }
+    e.preventDefault();
+    hideHover();
+    let t = Date.now();
+    let f = kfx(i);
+    if (wheelAcc.i !== i || t - wheelAcc.at > 500) wheelAcc.v = Math.log(f && f.sx ? f.sx : 1);
+    wheelAcc.i = i;
+    wheelAcc.at = t;
+    wheelAcc.v = clamp(wheelAcc.v - dy * 0.0012, Math.log(SX_MIN), Math.log(SX_MAX));
+    setStretch(i, Math.abs(wheelAcc.v) < 0.035 ? 1 : Math.exp(wheelAcc.v));
+    clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(function () { afterKeyShape(i, null); }, 280);
   }
 
   function resetKey() {
@@ -6738,6 +9248,126 @@
   function setDown(index, down) {
     if (demoEngine) demoKey(index, down);
     if (padEls[index]) padEls[index].el.classList.toggle('is-down', down);
+    if (mo.out && !demoEngine) mo.out.note(index, down, 100);
+  }
+
+  /* ---------- MIDI out (mods/midiout.js) ----------
+     The chip in the metronome: off -> each MIDI output -> off. Keys go out as
+     notes (36 + key) whenever they light up (played, replayed or looped), and
+     a clock with Start/Stop follows the tempo while anything plays. */
+  const MO_KEY = 'samppl_midiout_v1';
+  const mo = { mod: null, out: null, name: '', playing: false, bpm: 0, watch: 0 };
+  function moBpm() {
+    let t = state.take;
+    if ((loop.on || replay.on) && t && t.drums && t.drums.bpm) return t.drums.bpm;
+    return metro.bpm || 100;
+  }
+  function moPlaying() { return !!(loop.on || replay.on || metro.on || groove.on); }
+  function moWatch() {
+    if (!mo.out) return;
+    let on = moPlaying(), bpm = moBpm();
+    if (on && !mo.playing) {
+      // Beat 1 is where the loop starts, when one is starting.
+      let at = 0;
+      if (loop.on && au.ctx) at = performance.now() + Math.max(0, (loop.startCtx - au.ctx.currentTime) * 1000);
+      mo.out.startClock(bpm, at);
+    } else if (!on && mo.playing) {
+      mo.out.stopClock();
+      mo.out.allOff();
+    } else if (on && bpm !== mo.bpm) mo.out.setBpm(bpm);
+    mo.playing = on;
+    mo.bpm = bpm;
+  }
+  function renderMidiOut() {
+    if (!dom.metroMidi) return;
+    dom.metroMidi.setAttribute('aria-pressed', mo.out ? 'true' : 'false');
+    dom.metroMidi.textContent = 'MIDI out · ' + (mo.out ? (mo.name.length > 16 ? mo.name.slice(0, 15) + '…' : mo.name) : 'off');
+  }
+  async function cycleMidiOut() {
+    try { mo.mod = mo.mod || await loadMod('midiout'); } catch (err) { toast("Couldn't load MIDI out", 'error'); return; }
+    if (!mo.mod.supported()) { toast('MIDI out works in Chrome, Edge and Firefox. Safari has no Web MIDI', 'warn', 6000); return; }
+    let dev = mo.dev || (mo.dev = mo.mod.createMidiOut());
+    let outs;
+    try { outs = await dev.open(); } catch (err) { toast('Allow MIDI to send your keys to other apps', 'warn'); return; }
+    if (!outs.length) { toast('No MIDI outputs found · on Windows add loopMIDI, on a Mac turn on the IAC Driver', 'warn', 8000); return; }
+    let k = mo.out ? outs.findIndex(function (o) { return o.name === mo.name; }) : -1;
+    let nxt = outs[k + 1];
+    if (!nxt) {
+      dev.close();
+      mo.out = null; mo.name = ''; mo.playing = false;
+      clearInterval(mo.watch);
+      try { localStorage.removeItem(MO_KEY); } catch (err) { /* ignore */ }
+      toast('MIDI out off');
+    } else {
+      dev.stopClock(true);
+      let got = dev.select(nxt.id);
+      mo.out = got ? dev : null;
+      mo.name = got ? got.name : '';
+      mo.playing = false;
+      clearInterval(mo.watch);
+      if (mo.out) {
+        mo.watch = setInterval(moWatch, 50);
+        try { localStorage.setItem(MO_KEY, mo.name); } catch (err) { /* ignore */ }
+        toast('Keys and clock go to ' + mo.name + ' · key 1 = C1 (note 36)', 'ok', 5000);
+      }
+    }
+    renderMidiOut();
+  }
+
+  /* ---------- Ableton Link (mods/link.js + bridge/samppl-link.mjs) ----------
+     The Link chip: the session's tempo becomes samppl's, the click and drums
+     start on the session's next bar, and a tempo you set here goes back to
+     the session. Timing only: the helper never sees any audio. */
+  const lk = { conn: null, bpmSent: 0 };
+  function renderLink() {
+    if (!dom.metroLink) return;
+    let st = lk.conn && lk.conn.state;
+    dom.metroLink.setAttribute('aria-pressed', lk.conn ? 'true' : 'false');
+    dom.metroLink.textContent = !lk.conn ? 'Link · off'
+      : st && st.up ? 'Link · ' + st.peers + (st.peers === 1 ? ' app' : ' apps')
+        : 'Link · no Carabiner';
+  }
+  function onLinkState(st) {
+    if (st.up && st.bpm >= 40 && st.bpm <= 220 && Math.abs(st.bpm - metro.bpm) > 0.005) {
+      metro.bpm = Math.round(st.bpm * 100) / 100;
+      // A running clock keeps its bar line: re-anchor the step grid.
+      renderMetro();
+    }
+    renderLink();
+  }
+  async function toggleLink() {
+    if (lk.conn) {
+      lk.conn.close();
+      lk.conn = null;
+      renderLink();
+      toast('Link off');
+      return;
+    }
+    let mod;
+    try { mod = await loadMod('link'); } catch (err) { toast("Couldn't load Link", 'error'); return; }
+    let conn = mod.connectLink(onLinkState);
+    let ok = await Promise.race([conn.ready, new Promise(function (r) { setTimeout(function () { r(false); }, 2500); })]);
+    if (!ok) {
+      conn.close();
+      toast('Link needs the samppl Link helper running on this computer (Chrome or Edge) · see bridge/README in the samppl download', 'warn', 9000);
+      return;
+    }
+    lk.conn = conn;
+    renderLink();
+    toast(conn.state.up ? 'Linked · ' + round(conn.state.bpm, 1) + ' BPM' : 'Helper found · start Carabiner to join Link', conn.state.up ? 'ok' : 'warn', 5000);
+  }
+  // AudioContext time at which the Link session's next bar is *heard*, or 0
+  // when not linked. Link lines up what comes out of the speakers, so the
+  // output latency comes off (getOutputTimestamp maps the two clocks).
+  function linkBarAt(ctx) {
+    if (!lk.conn || !ctx) return 0;
+    let s = lk.conn.toNextBar(4);
+    if (s === null) return 0;
+    let perfBar = performance.now() + s * 1000;
+    let ts = ctx.getOutputTimestamp ? ctx.getOutputTimestamp() : null;
+    let at = ts && ts.performanceTime ? ts.contextTime + (perfBar - ts.performanceTime) / 1000 : ctx.currentTime + s;
+    while (at < ctx.currentTime + 0.03) at += 4 * 60 / lk.conn.state.bpm;
+    return at;
   }
 
   // Playheads: one dot per sounding voice, riding the song timeline.
@@ -6813,6 +9443,7 @@
   function renderRec() {
     if (demoEngine && started && state.duration) setDemoUi(replay.on ? 'playing' : 'ready');
     let status = rec.status;
+    renderSkip();
     dom.recBtn.classList.toggle('is-armed', status === 'armed');
     dom.recBtn.classList.toggle('is-rec', status === 'rec');
     dom.recBtn.setAttribute('aria-pressed', status === 'idle' ? 'false' : 'true');
@@ -6830,7 +9461,7 @@
       dom.takePlay.classList.toggle('is-playing', replay.on || looping);
       if (dom.takeLayerLabel) dom.takeLayerLabel.textContent = layering ? 'Done' : 'Layer';
       if (dom.takeLayer) dom.takeLayer.classList.toggle('is-on', layering);
-      if (dom.takeUndo) dom.takeUndo.hidden = looping || !(state.take.layers > 1);
+      if (dom.takeUndo) dom.takeUndo.hidden = !takeHistory.length && !layering;
       dom.takeBar.classList.toggle('is-looping', looping);
     }
     dom.shareLabel.textContent = state.take ? 'Share samppl' : 'Share';
@@ -6880,45 +9511,434 @@
   function timeFromPointer(event) {
     let rect = dom.tlTrack.getBoundingClientRect();
     let x = clamp(event.clientX - rect.left, 0, rect.width);
-    return { time: srcDuration() * x / Math.max(1, rect.width), x: x, width: rect.width };
+    let frac = x / Math.max(1, rect.width);
+    return { time: srcDuration() * (tlView.o + frac / tlView.z), x: x, width: rect.width, frac: frac };
   }
 
+  /* Zooming the key map. Pinch (trackpad or two fingers) or Ctrl/⌘ + scroll
+     zooms in where you point; scroll sideways to slide along. Tapping a key
+     too thin to grab zooms in on it. "Whole sound" zooms back out. */
+  const tlView = { z: 1, o: 0 };   // zoom, and where the view starts (fraction of the sound)
+  let mapEnd = 1;                  // where the map ends: 1 = the sound's end, more when a stretched block runs past it
+  function mapFull() { return tlView.z * mapEnd <= 1.01; }
+  let tlViewFor = '';
+  let tlInner = null;
+  function tlLayer() {
+    if (!tlInner) { tlInner = el('div', 'tl-inner'); dom.tlTrack.appendChild(tlInner); }
+    return tlInner;
+  }
+
+  /* Where the key map lives. For your own sound it IS the big screen; a song
+     has its video there, so its map stays in the card. One map, moved. */
+  let mapDocked = false;
+  function dockMap(on) {
+    if (!dom.tlMap || !dom.mapSlot || on === mapDocked) return;
+    mapDocked = on;
+    if (on) dom.mapSlot.appendChild(dom.tlMap);
+    else dom.timeline.insertBefore(dom.tlMap, dom.layersPanel);
+    document.body.classList.toggle('map-docked', on);
+    if (dom.tabKeymap) dom.tabKeymap.textContent = on ? 'Key' : 'Key map';
+    overKey = '';
+    setView(tlView.z, tlView.o);
+  }
+
+  function tlMaxZoom() { return Math.max(1, (srcDuration() || 1) / 1.5); }
+  let glideRaf = 0;
+  function setView(z, o, gliding) {
+    if (!gliding) { cancelAnimationFrame(glideRaf); glideRaf = 0; }
+    z = clamp(z, 1 / mapEnd, tlMaxZoom());
+    o = clamp(o, 0, Math.max(0, mapEnd - 1 / z));
+    tlView.z = z;
+    tlView.o = o;
+    let L = tlLayer();
+    L.style.width = (z * 100) + '%';
+    L.style.left = (-o * z * 100) + '%';
+    let dur = srcDuration();
+    let zoomed = !mapFull();
+    if (dom.tlStart) dom.tlStart.textContent = formatTime(o * dur, zoomed ? 1 : 0);
+    dom.tlEnd.textContent = formatTime((o + 1 / z) * dur, zoomed ? 1 : 0);
+    if (dom.tlFit) dom.tlFit.hidden = !zoomed;
+    if (dom.tlWin) { dom.tlWin.style.left = (o / mapEnd * 100) + '%'; dom.tlWin.style.width = (100 / z / mapEnd) + '%'; }
+    dom.tlMap.classList.toggle('is-zoomed', zoomed);
+    drawTlWave();
+    if (spanEl) renderSpan(); else labelMarks();
+  }
+  // Moves the view there smoothly, so you can see where it went.
+  function glideView(z, o) {
+    if (reducedMotion() || document.hidden) { setView(z, o); return; }
+    z = clamp(z, 1 / mapEnd, tlMaxZoom());
+    o = clamp(o, 0, Math.max(0, mapEnd - 1 / z));
+    cancelAnimationFrame(glideRaf);
+    let z0 = tlView.z, a0 = tlView.o, b0 = a0 + 1 / z0, b1 = o + 1 / z, t0 = now();
+    let step = function () {
+      let k = clamp((now() - t0) / 240, 0, 1);
+      let e = 1 - Math.pow(1 - k, 3);
+      let a = a0 + (o - a0) * e, b = b0 + (b1 - b0) * e;
+      setView(k === 1 ? z : 1 / Math.max(1e-6, b - a), k === 1 ? o : a, true);
+      glideRaf = k < 1 ? requestAnimationFrame(step) : 0;
+    };
+    glideRaf = requestAnimationFrame(step);
+  }
+  // Zoom to z, keeping the spot at frac (0..1 across the track) under the pointer.
+  function zoomAt(z, frac) {
+    let at = tlView.o + frac / tlView.z;
+    let nz = clamp(z, 1 / mapEnd, tlMaxZoom());
+    setView(nz, at - frac / nz);
+  }
+  function zoomToKey(i) {
+    let dur = srcDuration();
+    if (!dur) return;
+    let len = shownLen(i);
+    let z = clamp(dur / Math.max(3, len * 5), 1, tlMaxZoom());
+    glideView(z, (keyTime(i) + len / 2) / dur - 0.5 / z);
+  }
+  function keepKeyInView(i) {
+    if (mapFull() || drag || (state.padSrc[i] || 0) !== tlSrc) return;
+    let dur = srcDuration();
+    if (!dur) return;
+    let a = keyTime(i) / dur, b = (keyTime(i) + shownLen(i)) / dur;
+    // A chop longer than the view only needs its start on screen.
+    if (a >= tlView.o && Math.min(b, a + 0.5 / tlView.z) <= tlView.o + 1 / tlView.z) return;
+    glideView(tlView.z, Math.min((a + b) / 2 - 0.5 / tlView.z, a - 0.08 / tlView.z));
+  }
+
+  // A stretch that runs out of view: step back until the whole block shows.
+  function showWholeBlock(i) {
+    let dur = srcDuration();
+    if (mapFull() || drag || !dur || i !== state.selected || (state.padSrc[i] || 0) !== tlSrc || sxOf(i) === 1) return;
+    let a = keyTime(i) / dur, len = shownLen(i) / dur;
+    if (a >= tlView.o && a + len <= tlView.o + 1 / tlView.z) return;
+    let z = Math.min(tlView.z, 1 / (len * 1.2));
+    glideView(z, a - (1 / z - len) / 2);
+  }
+
+  /* Key letters above the map: the selected key's always, the others wherever
+     they fit without touching. Labels at the very edge lean inwards. */
+  function labelMarks() {
+    let w = dom.tlTrack.clientWidth, dur = srcDuration();
+    if (!w || !dur) return;
+    let xOf = function (i) { return (keyTime(i) / dur - tlView.o) * tlView.z * w; };
+    let half = mapDocked ? 8 : 7;
+    let sel = state.selected;
+    let taken = [];
+    // Keys behind a stretched block: their part of the wave isn't showing, so they step out.
+    let B = selBlock();
+    let hid = function (i) { let t = keyTime(i); return !!B && B.sx !== 1 && t > B.a && t < B.a + B.len * B.sx; };
+    if (markEls[sel]) {
+      markEls[sel].classList.remove('is-covered');
+      let x = xOf(sel);
+      let lean = x >= -2 && x <= w + 2 ? clamp(x, 13, w - 13) - x : 0;
+      markEls[sel].style.setProperty('--lean', lean + 'px');
+      let tagW = spanEl && !spanEl.hidden ? spanEl.firstChild.offsetWidth : 0;
+      let flip = x + lean + 20 + tagW > w;
+      if (spanEl) {
+        spanEl.classList.toggle('is-flip', flip);
+        spanEl.style.setProperty('--lean', lean + 'px');
+      }
+      taken.push(flip ? [x + lean - 20 - tagW, x + lean + 13] : [x + lean - 13, x + lean + 20 + tagW]);
+    }
+    Object.keys(markEls).map(Number).filter(function (i) { return i !== sel; })
+      .sort(function (a, b) { return keyTime(a) - keyTime(b); })
+      .forEach(function (i) {
+        let x = xOf(i);
+        let lean = clamp(x, half, w - half) - x;
+        let a = x + lean - half, b = x + lean + half;
+        let cov = hid(i);
+        markEls[i].classList.toggle('is-covered', cov);
+        let ok = !cov && x >= -1 && x <= w + 1 && !taken.some(function (r) { return a < r[1] && b > r[0]; });
+        markEls[i].classList.toggle('has-label', ok);
+        if (ok) { taken.push([a, b]); markEls[i].style.setProperty('--lean', lean + 'px'); }
+      });
+    if (markEls[sel]) markEls[sel].classList.remove('has-label');
+  }
+
+  /* The strip under the big wave: slide its window along, pull the edges to
+     zoom. Zoomed out, sweep across the part you want (or tap it). */
+  let overDrag = null;
+  function bindOverview() {
+    let bar = dom.tlOver;
+    if (!bar) return;
+    let fracOf = function (e) { let r = bar.getBoundingClientRect(); return clamp((e.clientX - r.left) / Math.max(1, r.width), 0, 1) * mapEnd; };
+    bar.addEventListener('pointerdown', function (e) {
+      if (!state.duration || overDrag || (e.button !== undefined && e.button !== 0)) return;
+      e.preventDefault();
+      bar.removeAttribute('data-tip');         // found it: from here the tip would only cover the wave
+      let f = fracOf(e), r = dom.tlWin.getBoundingClientRect();
+      let a = tlView.o, b = tlView.o + 1 / tlView.z;
+      let mode = 'slide';
+      if (Math.abs(e.clientX - r.left) <= 9) mode = 'left';
+      else if (Math.abs(e.clientX - r.right) <= 9) mode = 'right';
+      else if (mapFull()) mode = 'sweep';
+      else if (f < a || f > b) { let half = (b - a) / 2; setView(tlView.z, f - half); a = tlView.o; b = a + 1 / tlView.z; }
+      overDrag = { id: e.pointerId, mode: mode, f0: f, a: a, b: b, moved: false };
+      bar.classList.toggle('is-pulling', mode === 'left' || mode === 'right');
+      bar.classList.add('is-active');
+      try { bar.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    });
+    bar.addEventListener('pointermove', function (e) {
+      let d = overDrag;
+      if (!d || e.pointerId !== d.id) return;
+      let f = fracOf(e), min = 1 / tlMaxZoom();
+      if (Math.abs(f - d.f0) * bar.clientWidth > 3) d.moved = true;
+      if (!d.moved) return;
+      let a = d.a, b = d.b;
+      if (d.mode === 'left') a = clamp(f, 0, b - min);
+      else if (d.mode === 'right') b = clamp(f, a + min, mapEnd);
+      else if (d.mode === 'sweep') { a = Math.min(f, d.f0); b = Math.max(f, d.f0, a + min); }
+      else { setView(tlView.z, d.a + f - d.f0); return; }
+      setView(1 / (b - a), a);
+    });
+    let done = function (e) {
+      let d = overDrag;
+      if (!d || e.pointerId !== d.id) return;
+      overDrag = null;
+      bar.classList.remove('is-active', 'is-pulling');
+      if (!d.moved && d.mode === 'sweep' && e.type === 'pointerup') { let z = Math.min(5, tlMaxZoom()); glideView(z, d.f0 - 0.5 / z); }
+    };
+    bar.addEventListener('pointerup', done);
+    bar.addEventListener('pointercancel', done);
+    bar.addEventListener('wheel', function (e) {
+      let dy = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+      if (!dy || !state.duration || (dy > 0 && mapFull())) return;
+      e.preventDefault();
+      zoomAt(tlView.z * Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0025)), 0.5);
+    }, { passive: false });
+    if (window.ResizeObserver) new ResizeObserver(function () { drawTlWave(); labelMarks(); }).observe(dom.tlTrack);
+  }
+
+  // The key whose chop (its start to where it stops) is at this time on the map, or -1.
+  // Where chops overlap, the one that starts latest wins: it's the one on top.
+  function chopAt(time) {
+    let best = -1, bestT = -1;
+    let B = selBlock();
+    if (B && B.sx !== 1 && time >= B.a && time <= B.a + B.len * B.sx) return B.i;
+    activeList().forEach(function (k) {
+      if ((state.padSrc[k] || 0) !== tlSrc) return;
+      let t0 = keyTime(k);
+      if (t0 > time || t0 < bestT) return;
+      let len = chopLenOf(k);
+      if (B && k === B.i && B.sx !== 1) return;
+      if (time <= t0 + len) { best = k; bestT = t0; }
+    });
+    return best;
+  }
+
+  // Hovering the map shows the chop you'd grab (or scroll to stretch).
+  let hoverEl = null;
+  function hideHover() { if (hoverEl) hoverEl.hidden = true; }
+  function onTimelineHover(event) {
+    if (drag || event.pointerType === 'touch' || !state.duration) { if (!drag) hideHover(); return; }
+    let k = chopAt(timeFromPointer(event).time);
+    if (k === -1 || k === state.selected) { hideHover(); return; }
+    if (!hoverEl) {
+      hoverEl = el('div', 'tl-hover');
+      tlLayer().appendChild(hoverEl);
+    }
+    let ex = extraOf(k);
+    let dur = ex ? ex.buffer.duration : state.duration;
+    let t0 = keyTime(k);
+    let len = Math.min(chopLenOf(k), dur - t0);
+    hoverEl.style.left = (t0 / dur * 100) + '%';
+    hoverEl.style.width = (len / dur * 100) + '%';
+    hoverEl.style.setProperty('--c', padColor(k));
+    hoverEl.setAttribute('data-key', keyLabel(k));
+    hoverEl.hidden = false;
+  }
+
+  let lastSpanDown = { i: -1, at: 0, x: 0 };
+  const tlPtrs = new Map();   // fingers on the key map: pointerId -> clientX
   function onTimelineDown(event) {
     if (!state.duration) return;
+    tlPtrs.set(event.pointerId, event.clientX);
+    // A second finger. Started on your own key's block: pinch stretches it.
+    // Anywhere else: pinch zooms the map and sliding moves along it.
+    if (tlPtrs.size === 2) {
+      let xs = Array.from(tlPtrs.values());
+      let onSel = !!(drag && drag.onSpan) && kfOwnKey(state.selected);
+      // Whatever the first finger started (moving a key) is taken back.
+      if (drag && drag.t0 !== undefined && drag.pad !== undefined) movePad(drag.pad, drag.t0);
+      dom.tlMap.classList.remove('is-dragging', 'is-trimming', 'is-pitching');
+      let rect = dom.tlTrack.getBoundingClientRect();
+      if (onSel) {
+        let f = kfx(state.selected);
+        drag = { pad: state.selected, id: -1, mode: 'pinch', d0: Math.max(24, Math.abs(xs[0] - xs[1])), v0: Math.log(f && f.sx ? f.sx : 1) };
+      } else {
+        let mid = ((xs[0] + xs[1]) / 2 - rect.left) / Math.max(1, rect.width);
+        drag = { id: -1, mode: 'zoom', d0: Math.max(24, Math.abs(xs[0] - xs[1])), z0: tlView.z, at: tlView.o + mid / tlView.z };
+      }
+      try { dom.tlTrack.setPointerCapture(event.pointerId); } catch (err) { /* ignore */ }
+      event.preventDefault();
+      return;
+    }
     if (event.button !== undefined && event.button !== 0) return;
     event.preventDefault();
     let hit = timeFromPointer(event);
+    // On the selected key's block: its end trims it, the rest moves it as one piece.
+    // Hit by position, not by which element is on top (the key's start line sits on its block).
+    // A block too thin to have a separate end is all body: a tap on it zooms in.
+    let sr = spanEl && !spanEl.hidden ? spanEl.getBoundingClientRect() : null;
+    if (sr && event.clientX >= sr.left - 5 && event.clientX <= sr.right + 8) {
+      let i = state.selected;
+      // A second press on it within a moment (double-click, double-tap): undo its stretch, then its trim.
+      let tNow = Date.now();
+      if (lastSpanDown.i === i && tNow - lastSpanDown.at < 380 && Math.abs(event.clientX - lastSpanDown.x) < 8) {
+        lastSpanDown.at = 0;
+        onSpanDbl();
+        return;
+      }
+      lastSpanDown = { i: i, at: tNow, x: event.clientX };
+      let end = sr.width >= 18 && event.clientX >= sr.right - 7;
+      let f0 = kfx(i);
+      drag = { pad: i, id: event.pointerId, mode: end ? 'end' : 'block', grab: hit.time - keyTime(i), moved: false,
+        x0: event.clientX, y0: event.clientY, st0: f0 && f0.st ? f0.st : 0, onSpan: true, t0: keyTime(i) };
+      try { dom.tlTrack.setPointerCapture(event.pointerId); } catch (err) { /* ignore */ }
+      dom.tlMap.classList.add('is-dragging');
+      if (end) dom.tlMap.classList.add('is-trimming');
+      return;
+    }
     let best = -1;
     let bestDist = 12;
     let dur = srcDuration();
     activeList().forEach(function (i) {
-      if ((state.padSrc[i] || 0) !== tlSrc) return;
-      let px = keyTime(i) / dur * hit.width;
+      if ((state.padSrc[i] || 0) !== tlSrc || (markEls[i] && markEls[i].classList.contains('is-covered'))) return;
+      let px = (keyTime(i) / dur - tlView.o) * tlView.z * hit.width;
       let dist = Math.abs(px - hit.x) - (i === state.selected ? 4 : 0);
       if (dist < bestDist) { bestDist = dist; best = i; }
     });
+    // Inside another key's chop: pick that key up, where you grabbed it.
+    let inChop = best === -1 ? chopAt(hit.time) : -1;
+    if (inChop !== -1) {
+      selectPad(inChop);
+      let fc = kfx(inChop);
+      drag = { pad: inChop, id: event.pointerId, mode: 'block', grab: hit.time - keyTime(inChop), moved: false,
+        x0: event.clientX, y0: event.clientY, st0: fc && fc.st ? fc.st : 0, t0: keyTime(inChop) };
+      hideHover();
+      try { dom.tlTrack.setPointerCapture(event.pointerId); } catch (err) { /* ignore */ }
+      dom.tlMap.classList.add('is-dragging');
+      return;
+    }
+    if (best === -1 && !mapFull()) {
+      drag = { id: event.pointerId, mode: 'empty', x0: event.clientX, o0: tlView.o, at: hit.time };
+      try { dom.tlTrack.setPointerCapture(event.pointerId); } catch (err) { /* ignore */ }
+      return;
+    }
     let pad = best === -1 ? state.selected : best;
     selectPad(pad);
-    drag = { pad: pad, id: event.pointerId, moved: best === -1 };
+    drag = { pad: pad, id: event.pointerId, moved: best === -1, t0: keyTime(pad) };
     if (best === -1) movePad(pad, hit.time);
     try { dom.tlTrack.setPointerCapture(event.pointerId); } catch (err) { /* ignore */ }
-    dom.timeline.classList.add('is-dragging');
+    dom.tlMap.classList.add('is-dragging');
   }
 
   function onTimelineMove(event) {
-    if (!drag || event.pointerId !== drag.id) return;
+    if (tlPtrs.has(event.pointerId)) tlPtrs.set(event.pointerId, event.clientX);
+    if (!drag) { onTimelineHover(event); return; }
+    if (drag.mode === 'zoom') {
+      if (tlPtrs.size < 2) return;
+      let xs = Array.from(tlPtrs.values());
+      let rect = dom.tlTrack.getBoundingClientRect();
+      let mid = ((xs[0] + xs[1]) / 2 - rect.left) / Math.max(1, rect.width);
+      let z = clamp(drag.z0 * Math.max(8, Math.abs(xs[0] - xs[1])) / drag.d0, 1 / mapEnd, tlMaxZoom());
+      setView(z, drag.at - mid / z);
+      return;
+    }
+    if (drag.mode === 'pinch') {
+      if (tlPtrs.size < 2) return;
+      let xs = Array.from(tlPtrs.values());
+      let v = clamp(drag.v0 + Math.log(Math.max(8, Math.abs(xs[0] - xs[1])) / drag.d0), Math.log(SX_MIN), Math.log(SX_MAX));
+      setStretch(drag.pad, Math.abs(v) < 0.035 ? 1 : Math.exp(v));
+      return;
+    }
+    if (event.pointerId !== drag.id) return;
+    if (drag.mode === 'empty' || drag.mode === 'slide') {
+      let dx = event.clientX - drag.x0;
+      if (drag.mode === 'empty' && Math.abs(dx) < 5) return;
+      drag.mode = 'slide';
+      dom.tlMap.classList.add('is-dragging');
+      setView(tlView.z, drag.o0 - dx / Math.max(1, dom.tlTrack.clientWidth) / tlView.z);
+      return;
+    }
+    // The block: the first few pixels decide. Sideways moves it; up and down
+    // changes its pitch (Tape, own sounds), a semitone every 14 px.
+    if (drag.mode === 'block') {
+      let dx = event.clientX - drag.x0, dy = event.clientY - drag.y0;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 5) return;
+      drag.mode = kfOwnKey(drag.pad) && Math.abs(dy) > Math.abs(dx) * 1.3 ? 'pitch' : 'move';
+      if (drag.mode === 'pitch') dom.tlMap.classList.add('is-pitching');
+    }
+    if (drag.mode === 'pitch') {
+      let st = clamp(drag.st0 + Math.round((drag.y0 - event.clientY) / 14), -KF_MAX_ST, KF_MAX_ST);
+      let cur = kfx(drag.pad);
+      if ((cur && cur.st ? cur.st : 0) !== st) {
+        drag.moved = true;
+        kfSet(drag.pad, { st: st });
+        afterKeyShape(drag.pad, null);
+      }
+      return;
+    }
     drag.moved = true;
-    movePad(drag.pad, timeFromPointer(event).time);
+    let t = timeFromPointer(event).time;
+    if (drag.mode === 'end') {
+      let ex = extraOf(drag.pad);
+      let dur = ex ? ex.buffer.duration : state.duration;
+      let t0 = keyTime(drag.pad);
+      let caps = kfOwnKey(drag.pad) ? (ex ? ex.caps : au.caps) : null;
+      let cap = (caps && caps[drag.pad]) || 9.99;
+      kfSet(drag.pad, { len: clamp((t - t0) / sxOf(drag.pad), 0.03, Math.min(9.99, cap, dur - t0)) });
+      renderPadFx();
+      syncEditor();
+      return;
+    }
+    movePad(drag.pad, drag.mode === 'move' ? t - drag.grab : t);
   }
 
   function onTimelineUp(event) {
-    if (!drag || event.pointerId !== drag.id) return;
+    tlPtrs.delete(event.pointerId);
+    if (!drag) return;
+    if (drag.mode === 'pinch' || drag.mode === 'zoom') {
+      if (tlPtrs.size >= 2) return;
+      let p = drag.pad;
+      let was = drag.mode;
+      drag = null;
+      tlPtrs.clear();
+      if (was === 'pinch') afterKeyShape(p, null);
+      return;
+    }
+    if (event.pointerId !== drag.id) return;
+    if (drag.mode === 'empty' || drag.mode === 'slide') {
+      let d = drag;
+      drag = null;
+      dom.tlMap.classList.remove('is-dragging');
+      if (d.mode === 'empty') { movePad(state.selected, d.at); commitPad(state.selected); hearKey(state.selected); }
+      return;
+    }
     let pad = drag.pad;
     let moved = drag.moved;
+    let mode = drag.mode;
     drag = null;
-    dom.timeline.classList.remove('is-dragging');
+    dom.tlMap.classList.remove('is-dragging', 'is-trimming', 'is-pitching');
+    if (mode === 'end') { if (moved) afterKeyShape(pad, null); else hearKey(pad); return; }
+    if (mode === 'pitch') {
+      let st = (kfx(pad) && kfx(pad).st) || 0;
+      if (moved) toast('Key ' + keyLabel(pad) + ' · pitch ' + (st > 0 ? '+' : st < 0 ? '−' : '') + Math.abs(st) + (st ? ' · double-click to reset' : ''));
+      return;
+    }
     if (moved) commitPad(pad);
-    preview(pad);
+    hearKey(pad);
+    if (mode === 'block' && spanEl && spanEl.getBoundingClientRect().width < 18) zoomToKey(pad);
+  }
+
+  // The browser took the touch over to scroll the page: put back whatever it had started.
+  function onTimelineCancel(event) {
+    tlPtrs.delete(event.pointerId);
+    let d = drag;
+    if (!d || (d.id !== -1 && d.id !== event.pointerId)) return;
+    drag = null;
+    tlPtrs.clear();
+    dom.tlMap.classList.remove('is-dragging', 'is-trimming', 'is-pitching');
+    if (d.mode === 'pinch') afterKeyShape(d.pad, null);
+    else if (d.mode === 'end' || d.mode === 'pitch') saveSoon();
+    else if (d.pad !== undefined && d.t0 !== undefined && d.moved) movePad(d.pad, d.t0);
   }
 
   function movePad(index, time) {
@@ -7018,6 +10038,57 @@
     return base + ' ' + n;
   }
 
+  /* ---------- the weekly flip goal ----------
+     Three finished samppls a week, and a run of weeks you hit it. A missed
+     week spends your one freeze instead of breaking the run; hitting the goal
+     earns it back. Weekly, not daily: making music isn't an every-day thing,
+     and a daily streak punishes the days off it needs. Kept in this browser. */
+  const WEEK_KEY = 'samppl_week_v1';
+  const WEEK_GOAL = 3;
+  function weekStart(ms) {
+    let d = new Date(ms);
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));   // Monday
+    return d.getTime();
+  }
+  function readWeek() {
+    let w = null;
+    try { w = JSON.parse(localStorage.getItem(WEEK_KEY) || 'null'); } catch (err) { w = null; }
+    if (!w || typeof w.wk !== 'number') w = { wk: weekStart(Date.now()), n: 0, run: 0, freeze: 1 };
+    let cur = weekStart(Date.now());
+    if (w.wk < cur) {
+      // Weeks that ended: the last one counts if its goal was hit; each one missed spends the freeze or ends the run.
+      let missed = Math.round((cur - w.wk) / (7 * 864e5)) - (w.n >= WEEK_GOAL ? 1 : 0);
+      for (let k = 0; k < missed && w.run > 0; k++) {
+        if (w.freeze > 0) w.freeze -= 1; else w.run = 0;
+      }
+      w.wk = cur;
+      w.n = 0;
+    }
+    return w;
+  }
+  function writeWeek(w) { try { localStorage.setItem(WEEK_KEY, JSON.stringify(w)); } catch (err) { /* ignore */ } }
+  function weekLine() {
+    let w = readWeek();
+    let line = Math.min(w.n, WEEK_GOAL) + ' of ' + WEEK_GOAL + ' this week';
+    if (w.run > 1) line += ' · ' + w.run + '-week run';
+    return line;
+  }
+  // Counts a finished samppl; says where the week stands for the "Saved" toast.
+  let weekMsg = '';
+  function weekTick() {
+    let w = readWeek();
+    w.n += 1;
+    if (w.n === WEEK_GOAL) {
+      w.run += 1;
+      w.freeze = 1;
+      weekMsg = w.run > 1 ? 'week done, ' + w.run + ' in a row' : 'week done';
+    } else {
+      weekMsg = w.n < WEEK_GOAL ? w.n + ' of ' + WEEK_GOAL + ' this week' : '';
+    }
+    writeWeek(w);
+  }
+
   function addBeat(take) {
     if (!take || !state.videoId || !state.duration) return false;
     let beat = {
@@ -7035,6 +10106,11 @@
       at: Date.now(),
       synced: false
     };
+    let kf = kfEncode();
+    if (kf) beat.kf = kf;   // Tape / Reverse / Trim on your own sound's keys
+    let fxc = shapeCode(state.fx);
+    if (fxc) beat.fx = fxc;   // Shape: Colour / Era / Space
+    if (take === state.take) { let st = beatStruct(take); if (st) beat.st = st; }
     if (extras.length) {
       // Which sound each key plays, and the extra sounds (ids, titles, key times).
       beat.ps = state.padSrc.slice();
@@ -7050,6 +10126,7 @@
       toast("Couldn't save — browser storage is full or blocked", 'error');
       return false;
     }
+    weekTick();
     renderBeatsCount();
     cloudPush(beat);
     return beat.id;
@@ -7185,7 +10262,7 @@
     dom.emptyTitle.textContent = keysMode ? 'No saved keys yet' : 'No samppls yet';
     dom.emptyText.innerHTML = keysMode
       ? 'Press <b>Save keys</b> next to Record to keep every key\'s spot for a song, and come back to it later.'
-      : 'Press <b>Record</b>, play a few keys, then press <b>Stop</b>. Your samppl shows up here.';
+      : 'Start shameless: one key as the loop, two chops on top. Press <b>Record</b>, play, then <b>Stop</b>. Your samppl shows up here.';
     dom.beatsStart.textContent = keysMode ? 'Save these keys' : 'Record one now';
     dom.beatList.textContent = '';
     dom.beatsEmpty.hidden = list.length > 0;
@@ -7194,7 +10271,7 @@
     let n = list.length;
     let counted = keysMode ? n + (n === 1 ? ' saved layout' : ' saved layouts') : n + (n === 1 ? ' samppl' : ' samppls');
     dom.beatsSub.textContent = n
-      ? counted + ' · ' + where
+      ? counted + ' · ' + (keysMode ? where : weekLine())
       : where.charAt(0).toUpperCase() + where.slice(1);
     dom.beatsSignIn.hidden = !auth.on || !!auth.user;
     dom.beatsFootText.textContent = signedIn()
@@ -7324,8 +10401,11 @@
       layout: b.layout === 16 ? 16 : 36,
       length: CONFIG.LENGTHS.indexOf(Number(b.length)) !== -1 ? Number(b.length) : 0,
       times: b.times.map(function (t) { t = Number(t); return isFinite(t) && t >= 0 ? t : 0; }),
-      take: decodeTake(b.take)
+      take: decodeTake(b.take),
+      kf: kfDecode(b.kf),
+      fx: b.fx ? parseShape(b.fx) : null
     };
+    if (L.take && b.st) applyBeatStruct(L.take, b.st);
     // Beats saved with extra sounds keep which sound each key plays.
     if (Array.isArray(b.ps) && b.ps.length === 36 && Array.isArray(b.xs)) {
       L.padSrc = b.ps.slice();
@@ -7415,6 +10495,9 @@
       state.times = L.times.map(function (t) { return round(clamp(t, 0, Math.max(0, state.duration - 0.2)), 2); });
       state.origTimes = state.times.slice();
       state.take = L.take;
+      kfReset();
+      if (L.kf) state.keyFx = L.kf.slice();
+      setShape(L.fx || { c: 0, e: '', s: 0 }, true);
       if (L.padSrc) restoreExtras(L.extras, L.padSrc);
       renderBoard();
       renderTimeline();
@@ -7450,6 +10533,16 @@
     link_expired: 'That sign-in link expired or was already used — ask for a new one'
   };
 
+  // samppl Wrapped: your year, counted by the Worker (mods/wrapped.js draws it).
+  async function openWrappedCard() {
+    closeMenu();
+    if (!signedIn()) { toast('Sign in to see your year', 'warn'); return; }
+    let mod, r;
+    try { [mod, r] = await Promise.all([loadMod('wrapped'), api('GET', '/api/wrapped')]); } catch (err) { r = null; }
+    if (!mod || !r || !r.ok || !r.data) { toast("Couldn't load your year — try again", 'error'); return; }
+    mod.openWrapped(r.data, { url: location.origin });
+  }
+
   async function api(method, path, body) {
     try {
       let res = await fetch(path, {
@@ -7471,7 +10564,9 @@
     let justSignedIn = params.get('signed_in') === '1';
     let error = params.get('auth_error');
     let wantsSignIn = params.get('signin') === '1';   // from the landing page's Sign in
-    if (justSignedIn || error || wantsSignIn) {
+    let proBack = params.get('pro');   // back from /api/pro/checkout or the provider
+    if (proBack) params.delete('pro');
+    if (justSignedIn || error || wantsSignIn || proBack) {
       params.delete('signed_in');
       params.delete('auth_error');
       params.delete('signin');
@@ -7492,12 +10587,33 @@
     if (error) toast(AUTH_ERRORS[error] || "Sign-in didn't work — try again", 'warn', 5000);
     onUser(r.data.user, justSignedIn);
     if (wantsSignIn && !r.data.user) openAuth();
+    if (proBack) proReturn(proBack, r.data.user);
 
     // Opened the email link in another tab? Pick the session up on return.
     window.addEventListener('focus', function () {
       if (!auth.user && !dom.authModal.hidden && !dom.authStepSent.hidden) refreshMe();
     });
     window.addEventListener('online', function () { syncBeats(false); });
+  }
+
+  // Back from the checkout: the webhook can land a few seconds after the
+  // provider sends people back, so look again before saying it worked.
+  async function proReturn(what, user) {
+    if (what === 'signin') { toast('Sign in first, then get Pro from the account menu', '', 5000); if (!user) openAuth(); return; }
+    if (what === 'off') { toast("Pro isn't on sale yet", '', 4000); return; }
+    if (what !== 'thanks' || !user) return;
+    for (let i = 0; i < 6 && !(auth.user && auth.user.pro); i++) {
+      if (i) await new Promise(function (r) { setTimeout(r, 2500); });
+      let r = await api('GET', '/api/me');
+      if (r.ok && r.data.user) { auth.user = r.data.user; renderAccount(); }
+    }
+    toast(auth.user && auth.user.pro ? 'Thank you — samppl Pro is on' : 'Payment received — Pro turns on in a minute', '', 5000);
+  }
+
+  function goPro() {
+    closeMenu();
+    if (!auth.user || auth.user.pro) return;
+    location.assign('/api/pro/checkout');
   }
 
   async function refreshMe() {
@@ -7695,6 +10811,15 @@
     dom.menuHead.hidden = !inside;
     dom.menuSignIn.hidden = !!auth.user;
     dom.menuSignOut.hidden = !auth.user;
+    if (dom.menuWrapped) {
+      dom.menuWrapped.hidden = !auth.user;
+      dom.menuWrapped.textContent = 'Your ' + new Date().getUTCFullYear() + ' in samppl';
+    }
+    if (dom.menuPro) {
+      // Only once the owner has set up a checkout (providers.pro).
+      dom.menuPro.hidden = !(auth.user && auth.providers.pro);
+      dom.menuPro.textContent = auth.user && auth.user.pro ? 'samppl Pro · thank you' : 'Get samppl Pro';
+    }
     if (inside) {
       dom.menuAvatar.textContent = name.charAt(0).toUpperCase();
       dom.menuName.textContent = '@' + name;
@@ -7718,7 +10843,8 @@
   function beatPayload(b) {
     return {
       id: b.id, name: b.name, videoId: b.videoId, title: b.title, layout: b.layout, length: b.length,
-      times: b.times, take: b.take, ms: b.ms, hits: b.hits, at: b.at, art: b.art || '', kind: isKeys(b) ? 'keys' : 'beat'
+      times: b.times, take: b.take, ms: b.ms, hits: b.hits, at: b.at, art: b.art || '', kind: isKeys(b) ? 'keys' : 'beat',
+      st: b.st || undefined, kf: b.kf || undefined, fx: b.fx || undefined
     };
   }
 
@@ -8040,6 +11166,11 @@
         dom.gateSub.textContent = k === 'au'
           ? 'Made out of a sound they caught, on their keys. Hit play, then make your own.'
           : 'Made out of “' + name + '” on their keyboard. Hit play, then make your own.';
+        let line = [];
+        if (shareLine.parent) line.push('A remix of ' + (shareLine.parent.by ? '@' + shareLine.parent.by + '\'s' : 'a') + ' samppl' + (shareLine.gen > 2 ? ' · ' + ordinal(shareLine.gen) + ' in the chain' : ''));
+        if (shareLine.remixes) line.push(shareLine.remixes + (shareLine.remixes === 1 ? ' remix' : ' remixes') + ' so far');
+        if (shareLine.noRemix) line.push(who + ' asked not to remix this one');
+        if (line.length) dom.gateSub.textContent += ' ' + line.join(' · ') + '.';
         dom.gateBtnLabel.textContent = 'Play the samppl';
       } else {
         dom.gateEyebrow.textContent = 'A song set up for you';
@@ -8192,6 +11323,11 @@
   function startSession() {
     if (started) return;
     started = true;
+    // A shared Daily grid links to /#daily: open today's board.
+    if (location.hash === '#daily') {
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (err) { /* ignore */ }
+      setTimeout(openDaily, 600);
+    }
     if (activeKind === 'none') return;     // empty start: nothing to load until a source is picked
     if (activeKind === 'sc') slots.forEach(function (s) { if (s.ready) unlockSlot(s.index); });
     else if (slots[0].ready) unlockSlot(0);
@@ -8251,6 +11387,8 @@
     dom.settingsBtn.addEventListener('click', onSettingsButton);
     dom.menuSignIn.addEventListener('click', function () { openAuth(); });
     dom.menuBeats.addEventListener('click', function () { closeMenu(); openBeats('beats'); });
+    if (dom.menuWrapped) dom.menuWrapped.addEventListener('click', openWrappedCard);
+    if (dom.menuPro) dom.menuPro.addEventListener('click', goPro);
     dom.menuSignOut.addEventListener('click', signOut);
     if (dom.landingSignIn) dom.landingSignIn.addEventListener('click', function () {
       // The landing page has no accounts of its own: open the app's sign-in.
@@ -8308,6 +11446,8 @@
     });
 
     dom.recBtn.addEventListener('click', toggleRec);
+    if (dom.skipBtn) dom.skipBtn.addEventListener('click', keepSkip);
+    bindKeyRec();
     dom.takePlay.addEventListener('click', playTake);
     dom.takeClear.addEventListener('click', clearTake);
     dom.shuffleBtn.addEventListener('click', onShuffle);
@@ -8323,7 +11463,11 @@
     dom.tlTrack.addEventListener('pointerdown', onTimelineDown);
     dom.tlTrack.addEventListener('pointermove', onTimelineMove);
     dom.tlTrack.addEventListener('pointerup', onTimelineUp);
-    dom.tlTrack.addEventListener('pointercancel', onTimelineUp);
+    dom.tlTrack.addEventListener('pointercancel', onTimelineCancel);
+    bindOverview();
+    dom.tlTrack.addEventListener('wheel', onTimelineWheel, { passive: false });
+    if (dom.tlFit) dom.tlFit.addEventListener('click', function () { glideView(0, 0); });
+    dom.tlTrack.addEventListener('pointerleave', function () { if (!drag) hideHover(); });
     dom.nudgeDown.addEventListener('click', function () { nudge(-0.1); });
     dom.nudgeUp.addEventListener('click', function () { nudge(0.1); });
     dom.captureBtn.addEventListener('click', captureCurrent);
@@ -8331,6 +11475,8 @@
 
     dom.resetKey.addEventListener('click', resetKey);
     dom.resetAll.addEventListener('click', resetAllKeys);
+    if (dom.revKey) dom.revKey.addEventListener('click', function () { shapeHeldKey(state.selected, 'rev', false); });
+    if (dom.ringKey) dom.ringKey.addEventListener('click', function () { shapeHeldKey(state.selected, 'ring', false); });
     dom.srcTabs.addEventListener('click', onSrcTabsClick);
     dom.srcTabs.addEventListener('keydown', function (e) {
       if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('src-tab-ex')) { e.preventDefault(); switchSource(Number(e.target.getAttribute('data-src'))); }
@@ -8360,9 +11506,11 @@
       if (auth.menuOpen && (!t || (!t.closest('#userMenu') && !t.closest('#settingsBtn')))) closeMenu();
       if (metro.popOpen && (!t || !t.closest('#metroWrap'))) closeMetroPop();
       if (groove.popOpen && (!t || !t.closest('#drumWrap'))) closeDrumPop();
+      if (shape.popOpen && (!t || !t.closest('#shapeWrap'))) closeShapePop();
     });
     bindMetroEvents();
     bindDrumEvents();
+    bindShapeEvents();
     bindLayerEvents();
     bindMore();
     bindShareAndStory();
@@ -8395,8 +11543,54 @@
     lastClick: 0,     // AudioContext time of the latest scheduled beat (the beat grid)
     step: 0,          // next 1/16 step of the bar (0..15) the clock will schedule
     barAt: 0,         // AudioContext time of the latest scheduled bar start
-    snap: 16          // 0 = off, 16 = snap taps to 1/16 notes, 8 = to 1/8 notes (on for first-timers)
+    snap: 16,         // 0 = off, 16 = snap taps to 1/16 notes, 8 = to 1/8 notes (on for first-timers)
+    snapStr: 100,     // quantize strength: 100 = right on the grid, 60 = "human" (keeps 40% of your own timing)
+    swing: 50         // Roger Linn's swing: where every second grid step lands (50 = straight, 66 = triplet)
   };
+
+  /* Swing, the MPC way: every second step of the grid (1/16, or 1/8 with
+     Snap 1/8) is pushed late. 50% is straight, 54% loosens, 62% is a lazy
+     MPC feel, 66% is a full triplet. It bends the drum loop, Snap to beat,
+     Layer's grid and note repeat, all from the one clock. */
+  const SWING_STEPS = [50, 54, 58, 62, 66, 70, 75];
+  const SWING_NAMES = { 50: 'straight', 54: 'loose', 58: 'lazy', 62: 'MPC', 66: 'triplet', 70: 'heavy', 75: 'drunk' };
+  // How late every second step lands, as a share of one step. At 50% the
+  // drums keep their own pattern feel, and Snap follows it so taps sit in
+  // the groove; any other setting replaces it everywhere. `div` is the grid
+  // (16 or 8): the drums' feel is defined on 1/16 steps.
+  function swingFrac(div) {
+    if (metro.swing && metro.swing !== 50) return 2 * metro.swing / 100 - 1;
+    if (groove.on && groove.swingOf && (div || 16) === 16) return groove.swingOf(groove.pattern) || 0;
+    return 0;
+  }
+  function swingOff(sub, div) { return swingFrac(div) * sub; }
+  // The nearest point of a swung grid that starts at `anchor` (an on-beat time).
+  function swungGridAt(anchor, t, sub, div) {
+    let off = swingOff(sub, div);
+    let k = Math.floor((t - anchor) / sub);
+    let best = anchor, bestD = Infinity;
+    for (let j = k - 1; j <= k + 2; j++) {
+      let g = anchor + j * sub + ((((j % 2) + 2) % 2) === 1 ? off : 0);
+      let d = Math.abs(g - t);
+      if (d < bestD) { bestD = d; best = g; }
+    }
+    return best;
+  }
+  function stepSwing(dir) {
+    let i = SWING_STEPS.indexOf(metro.swing);
+    if (i === -1) i = 0;
+    i = clamp(i + dir, 0, SWING_STEPS.length - 1);
+    setSwing(SWING_STEPS[i], true);
+  }
+  function setSwing(v, announce) {
+    metro.swing = SWING_STEPS.indexOf(v) !== -1 ? v : 50;
+    renderMetro();
+    saveMetroPrefs();
+    if (!announce) return;
+    if (metro.swing === 50) { toast('Swing off · the drums keep their own feel'); return; }
+    let where = clockOn() ? '' : (metro.snap ? ' · start the drums or the click to hear it' : ' · turn on Snap or the drums to hear it');
+    toast('Swing ' + metro.swing + '% · ' + SWING_NAMES[metro.swing] + where);
+  }
 
   /* Drum loop (mods/groove.js, loaded on first use). It plays on the same
      clock as the metronome, so BPM, tap tempo and Snap to beat all follow it. */
@@ -8421,13 +11615,15 @@
         if (typeof saved.accent === 'boolean') metro.accent = saved.accent;
         if (saved.level === 0 || saved.level === 1 || saved.level === 2) metro.level = saved.level;
         if (saved.snap === 0 || saved.snap === 8 || saved.snap === 16) metro.snap = saved.snap;
+        if (saved.str === 60) metro.snapStr = 60;
+        if (SWING_STEPS.indexOf(saved.swing) !== -1) metro.swing = saved.swing;
       }
     } catch (err) { /* ignore */ }
   }
 
   function saveMetroPrefs() {
     try {
-      localStorage.setItem(METRO_KEY, JSON.stringify({ bpm: metro.bpm, accent: metro.accent, level: metro.level, snap: metro.snap }));
+      localStorage.setItem(METRO_KEY, JSON.stringify({ bpm: metro.bpm, accent: metro.accent, level: metro.level, snap: metro.snap, str: metro.snapStr, swing: metro.swing }));
     } catch (err) { /* ignore */ }
   }
 
@@ -8514,7 +11710,11 @@
         if (groove.on) flashDrumsAt(metro.nextTime, s / 4);
         metro.lastClick = metro.nextTime;
       }
-      if (groove.on && groove.eng) groove.eng.schedule(groove.pattern, s, metro.nextTime, sixteenth);
+      if (groove.on && groove.eng) {
+        // While a loop plays, its lanes say which groove plays (or none): sections, drops.
+        let pid = groove.plan ? groove.plan(metro.nextTime) : groove.pattern;
+        if (pid && groove.eng.has(pid)) groove.eng.schedule(pid, s, metro.nextTime, sixteenth, metro.swing !== 50 ? swingFrac(16) : undefined);
+      }
       metro.nextTime += sixteenth;
       metro.step = (s + 1) % 16;
     }
@@ -8545,7 +11745,7 @@
     let ctx = ensureMetroCtx();
     if (!ctx) { toast('Audio is not available in this browser', 'warn'); return; }
     metro.on = true;
-    startClock(ctx.currentTime + 0.025, 0);   // already running for the drums: the click joins on the next beat
+    startClock(linkBarAt(ctx) || ctx.currentTime + 0.025, 0);   // already running for the drums: the click joins on the next beat
     renderMetro();
   }
 
@@ -8572,6 +11772,7 @@
     metro.bpm = n;
     renderMetro();
     saveMetroPrefs();
+    if (lk.conn) lk.conn.setBpm(n);
   }
 
   function tapMetro() {
@@ -8599,17 +11800,24 @@
     }
   }
 
+  /* A pill's pop-up opens under its button and is nudged sideways just
+     enough to stay 12px inside the screen, wherever the button sits. */
+  function placePop(pop, wrap) {
+    pop.style.right = 'auto';
+    pop.style.left = '0';
+    let vw = document.documentElement.clientWidth;
+    let r = wrap.getBoundingClientRect();
+    let w = pop.offsetWidth;
+    let left = Math.min(0, vw - 12 - (r.left + w));
+    left = Math.max(left, 12 - r.left);
+    pop.style.left = Math.round(left) + 'px';
+  }
+
   function openMetroPop() {
     if (!dom.metroPop) return;
     metro.popOpen = true;
     dom.metroPop.hidden = false;
-    // Keep popover cleanly inside viewport on every desktop & phone width.
-    if (dom.metroWrap) {
-      let r = dom.metroWrap.getBoundingClientRect();
-      let alignRight = r.left + 230 > window.innerWidth - 12 && r.right >= 230;
-      dom.metroPop.style.left = alignRight ? 'auto' : '0';
-      dom.metroPop.style.right = alignRight ? '0' : 'auto';
-    }
+    if (dom.metroWrap) placePop(dom.metroPop, dom.metroWrap);
     if (dom.metroOpen) dom.metroOpen.setAttribute('aria-expanded', 'true');
   }
 
@@ -8640,8 +11848,13 @@
     if (dom.metroAccent) dom.metroAccent.setAttribute('aria-pressed', metro.accent ? 'true' : 'false');
     if (dom.metroVol) dom.metroVol.textContent = METRO_LEVELS[metro.level].name;
     if (dom.metroSnap) {
-      dom.metroSnap.textContent = 'Snap to beat · ' + (metro.snap ? '1/' + metro.snap : 'off');
+      dom.metroSnap.textContent = 'Snap to beat · ' + (metro.snap ? '1/' + metro.snap + (metro.snapStr < 100 ? ' human' : '') : 'off');
+      dom.metroSnap.title = metro.snap ? (metro.snapStr < 100 ? 'Pulls taps most of the way to the beat, keeps some of your feel' : 'Puts every tap right on the beat') : 'Taps land exactly when you play them';
       dom.metroSnap.setAttribute('aria-pressed', metro.snap ? 'true' : 'false');
+    }
+    if (dom.metroSwing) {
+      dom.metroSwing.textContent = 'Swing · ' + (metro.swing === 50 ? 'off' : metro.swing + '%');
+      dom.metroSwing.setAttribute('aria-pressed', metro.swing !== 50 ? 'true' : 'false');
     }
     renderDrums();
   }
@@ -8706,10 +11919,21 @@
       saveMetroPrefs();
     });
     if (dom.metroSnap) dom.metroSnap.addEventListener('click', function () {
-      metro.snap = metro.snap === 0 ? 16 : (metro.snap === 16 ? 8 : 0);
+      // off -> 1/16 -> 1/16 human -> 1/8 -> 1/8 human -> off
+      let steps = [[0, 100], [16, 100], [16, 60], [8, 100], [8, 60]];
+      let at = steps.findIndex(function (st) { return st[0] === metro.snap && (st[0] === 0 || st[1] === metro.snapStr); });
+      let nx = steps[(at + 1) % steps.length];
+      metro.snap = nx[0];
+      metro.snapStr = nx[1];
       renderMetro();
       saveMetroPrefs();
       if (metro.snap && !clockOn()) toast('Snap works while the metronome or the drums are running');
+    });
+    if (dom.metroMidi) dom.metroMidi.addEventListener('click', cycleMidiOut);
+    if (dom.metroLink) dom.metroLink.addEventListener('click', toggleLink);
+    if (dom.metroSwing) dom.metroSwing.addEventListener('click', function () {
+      let i = SWING_STEPS.indexOf(metro.swing);
+      setSwing(SWING_STEPS[(i + 1) % SWING_STEPS.length], true);
     });
   }
 
@@ -8737,6 +11961,10 @@
         if (!ctx || !au.out) throw new Error('no audio');
         groove.eng = mod.createDrums(ctx, au.out);
         groove.eng.setVolume(groove.vol);
+        groove.swingOf = function (id) {
+          let p = (groove.eng.patterns || []).find(function (x) { return x.id === id; });
+          return p && p.swing ? p.swing : 0;
+        };
         if (!groove.eng.has(groove.pattern)) groove.pattern = 'lofi';
         renderDrums();
         return groove.eng;
@@ -8753,7 +11981,7 @@
     groove.on = true;
     groove.byReplay = false;
     let ctx = metro.ctx;
-    if (!startClock(opts.at || (ctx ? ctx.currentTime + 0.03 : 0), opts.step || 0)) { groove.on = false; renderDrums(); return false; }
+    if (!startClock(opts.at || linkBarAt(ctx) || (ctx ? ctx.currentTime + 0.03 : 0), opts.step || 0)) { groove.on = false; renderDrums(); return false; }
     renderDrums();
     return true;
   }
@@ -8788,7 +12016,9 @@
     let at = metro.ctx.currentTime + (wallMs - now()) / 1000;
     let ph = ((at - metro.barAt) / sixteenth) % 16;
     if (ph < 0) ph += 16;
-    return { p: groove.pattern, bpm: metro.bpm, ph: round(ph, 3) };
+    let d = { p: groove.pattern, bpm: metro.bpm, ph: round(ph, 3) };
+    if (metro.swing !== 50) d.sw = metro.swing;
+    return d;
   }
 
   // A replay of an own-sound take that starts at AudioContext time `base`.
@@ -8797,6 +12027,9 @@
     if (!d) { if (groove.on) stopDrums(); return; }
     let wasOn = groove.on && !groove.byReplay;
     if (d.bpm >= 40 && d.bpm <= 220) { metro.bpm = Math.round(d.bpm); renderMetro(); }
+    // The take's swing comes back with its drums (not saved as your setting).
+    metro.swing = SWING_STEPS.indexOf(d.sw) !== -1 ? d.sw : 50;
+    renderMetro();
     let sixteenth = 60 / metro.bpm / 4;
     let first = Math.ceil(d.ph - 1e-6);
     let at = base + (first - d.ph) * sixteenth;
@@ -8812,12 +12045,7 @@
     if (metro.popOpen) closeMetroPop();
     groove.popOpen = true;
     dom.drumPop.hidden = false;
-    if (dom.drumWrap) {
-      let r = dom.drumWrap.getBoundingClientRect();
-      let alignRight = r.left + 240 > window.innerWidth - 12 && r.right >= 240;
-      dom.drumPop.style.left = alignRight ? 'auto' : '0';
-      dom.drumPop.style.right = alignRight ? '0' : 'auto';
-    }
+    if (dom.drumWrap) placePop(dom.drumPop, dom.drumWrap);
     if (dom.drumOpen) dom.drumOpen.setAttribute('aria-expanded', 'true');
     ensureDrums().catch(function () { /* the Start button reports it */ });
   }
@@ -8959,7 +12187,31 @@
   }
 
   // Any live key: the hint has done its job; on the starter kit the drums come in.
+  /* After a little noodling, before your first samppl: the shortest way to
+     finish one. Producers' advice is consistent here: grab a loop shamelessly,
+     add a couple of chops, and print it, instead of polishing forever. Once. */
+  const SHAMELESS_KEY = 'samppl_shameless_v1';
+  let shamelessPresses = 0;
+  let shamelessOn = false;
+  function maybeShameless() {
+    if (shamelessOn || ++shamelessPresses !== 14 || rec.status !== 'idle' || replay.on) return;
+    try { if (localStorage.getItem(SHAMELESS_KEY) === '1') return; } catch (err) { return; }
+    if (readBeats().length) { try { localStorage.setItem(SHAMELESS_KEY, '1'); } catch (err) { /* ignore */ } return; }
+    shamelessOn = true;
+    setKeysStatus(IS_TOUCH ? 'Start shameless: one key as the loop, two chops on top, then Record'
+      : 'Start shameless: one key as the loop, two chops on top · Enter records');
+    setTimeout(function () { clearShameless(false); }, 12000);
+  }
+  function clearShameless(seen) {
+    if (seen) { try { localStorage.setItem(SHAMELESS_KEY, '1'); } catch (err) { /* ignore */ } }
+    if (!shamelessOn) return;
+    shamelessOn = false;
+    let st = document.getElementById('keysStatus');
+    if (st && /^Start shameless/.test(st.textContent)) setKeysStatus('');
+  }
+
   function onFirstPlay() {
+    maybeShameless();
     if (starterHintOn) clearStarterHint(true);
     if (!starterMode || starterAutoDone || !groove.auto || groove.on || replay.on || loop.on) return;
     starterAutoDone = true;
@@ -9163,9 +12415,8 @@
     if (!dom.board || SITE_MODE === 'landing') return;
     dom.board.classList.toggle('is-charging', !!on);
     setKeysStatus(on ? 'Getting your keys ready…' : '');
-    if (activeKind !== 'yt') setVideoHint('');
-    else if (on) setVideoHint(VIDEO_LOADING_HINT);
-    else if (!warmupRun.active && now() >= videoHoldUntil) setVideoHint('');
+    // Loading is told by the line next to the keys; the chip under the video is for one-off hints.
+    if (activeKind !== 'yt' || now() >= videoHoldUntil) setVideoHint('');
   }
   function setKeysStatus(text) {
     let el2 = document.getElementById('keysStatus');
@@ -9184,7 +12435,13 @@
     el2.classList.toggle('is-on', !!text);
     if (text && ms) videoHintTimer = setTimeout(function () { el2.classList.remove('is-on'); videoHintTimer = 0; }, ms);
   }
-  const VIDEO_LOADING_HINT = 'Getting your keys ready… play them below ↓';
+  // Where the keys are, seen from the video: beside it (16 keys on wide screens) or below.
+  function keysArrow() {
+    let b = dom.board || document.getElementById('board');
+    let v = document.querySelector('.screen');
+    if (!b || !v) return '↓';
+    return b.getBoundingClientRect().left >= v.getBoundingClientRect().right - 4 ? '→' : '↓';
+  }
 
   // The first few times a song's keys finish loading, say they can be tapped now.
   function showKeysReadyHint() {
@@ -9193,13 +12450,13 @@
     if (seen >= 3) return;
     try { localStorage.setItem('samppl_keys_ready_hint', String(seen + 1)); } catch (err) { /* ignore */ }
     videoHoldUntil = now() + 2500;
-    setVideoHint('Keys ready — tap them ↓', 2500);
+    setVideoHint('Keys ready — tap them ' + keysArrow(), 2500);
   }
 
   // The user clicked the YouTube video's own play button: point them at the keys.
   function showPlayOnKeysHint() {
     videoHoldUntil = now() + 3000;
-    setVideoHint('This video is just the source — play it on the keys ↓', 3000);
+    setVideoHint('Just the source — play it on the keys ' + keysArrow(), 3000);
     if (!warmupRun.active && state.duration) playKeysWave();
     else setKeysStatus('Getting your keys ready…');
   }
@@ -9233,7 +12490,7 @@
     }
     setKeysStatus('That key is still loading — lit keys are ready');
     videoHoldUntil = now() + 1600;
-    setVideoHint('Almost — keys are loading ↓', 1600);
+    setVideoHint('Almost — keys are loading ' + keysArrow(), 1600);
     clearTimeout(keysRestoreTimer);
     keysRestoreTimer = setTimeout(restoreKeysStatus, 1650);
   }
@@ -9245,7 +12502,6 @@
     if (warmupRun.active) { refreshWarmUI(); return; }
     if (dom.board && dom.board.classList.contains('is-charging')) {
       setKeysStatus('Getting your keys ready…');
-      setVideoHint(VIDEO_LOADING_HINT);
       return;
     }
     setKeysStatus('');

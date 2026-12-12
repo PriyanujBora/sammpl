@@ -309,12 +309,19 @@
           <small>Keep your samppls on every device</small>
         </button>
         <button type="button" role="menuitem" class="menu-item" id="menuBeats">My samppls</button>
+        <button type="button" role="menuitem" class="menu-item" id="menuWrapped" hidden>Your year in samppl</button>
+        <button type="button" role="menuitem" class="menu-item" id="menuPro" hidden>Get samppl Pro</button>
         <button type="button" role="menuitem" class="menu-item" id="menuSignOut" hidden>Sign out</button>
       </div>
       <div class="menu share-menu" id="shareMenu" role="menu" aria-label="Share your samppl" hidden>
         <button type="button" role="menuitem" class="menu-item share-item" id="shareLinkItem">
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l6 -6"/><path d="M11 6l.46 -.54a5 5 0 0 1 7.07 7.07l-.53 .47"/><path d="M13 18l-.4 .53a5.07 5.07 0 0 1 -7.12 0a4.97 4.97 0 0 1 0 -7.07l.52 -.46"/></svg>
           <span class="share-txt"><span>Send a link</span><small>They hear it, then add their own layer</small></span>
+        </button>
+        <button type="button" role="menuitemcheckbox" class="menu-item share-item share-remix" id="shareRemixItem" aria-checked="true" hidden>
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M4 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M16 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M6 8l0 8"/><path d="M11 6h5a2 2 0 0 1 2 2v8"/><path d="M14 9l-3 -3l3 -3"/></svg>
+          <span class="share-txt"><span>Let people remix it</span><small id="shareRemixSub">Your link invites them to play over it</small></span>
+          <span class="share-switch" aria-hidden="true"></span>
         </button>
         <button type="button" role="menuitem" class="menu-item share-item" id="shareVideoItem">
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 10l4.55 -2.28a1 1 0 0 1 1.45 .9v6.76a1 1 0 0 1 -1.45 .9l-4.55 -2.28v-4z"/><path d="M3 8a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2z"/></svg>
@@ -324,6 +331,18 @@
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a1 1 0 0 1 1 -1h14a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1h-14a1 1 0 0 1 -1 -1z"/><path d="M8 4v10"/><path d="M12 4v10"/><path d="M16 4v10"/><path d="M8 14v6"/><path d="M12 14v6"/><path d="M16 14v6"/></svg>
           <span class="share-txt"><span>Download MIDI</span><small>Every layer, for FL Studio, Ableton or Logic</small></span>
         </button>
+        <button type="button" role="menuitem" class="menu-item share-item" id="shareKitItem" hidden>
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9l-8 4.5l-8 -4.5v-9z"/><path d="M12 12l8 -4.5"/><path d="M12 12v9"/><path d="M12 12l-8 -4.5"/></svg>
+          <span class="share-txt"><span>Download kit</span><small>Every key as a WAV, plus SFZ, Decent Sampler, Bitwig and SP-404 files</small></span>
+        </button>
+        <button type="button" role="menuitem" class="menu-item share-item" id="shareKeyItem" hidden>
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"/><path d="M7 11l5 5l5 -5"/><path d="M12 4l0 12"/></svg>
+          <span class="share-txt"><span>Download this key</span><small id="shareKeySub">As a 48 kHz / 24-bit WAV</small></span>
+        </button>
+        <button type="button" role="menuitem" class="menu-item share-item" id="shareFolderItem" hidden>
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2"/></svg>
+          <span class="share-txt"><span>samppl folder</span><small id="shareFolderSub">Pick your DAW's sample folder once</small></span>
+        </button>
       </div>
     </div>
   </header>
@@ -332,7 +351,7 @@
   <main class="stage">
 
     <section class="screen">
-      <div class="player-frame"><div id="player0"></div><div class="sc-screen" id="scScreen"></div><div class="au-screen" id="auScreen" aria-hidden="true"><canvas class="au-wave" id="auWave"></canvas><span class="au-live"><i></i>Recording</span></div><div class="src-bar" id="srcBar" aria-label="Use your own sound">
+      <div class="player-frame"><div id="player0"></div><div class="sc-screen" id="scScreen"></div><div class="au-screen" id="auScreen" aria-hidden="true"><canvas class="au-wave" id="auWave"></canvas><span class="au-live"><i></i>Recording</span></div><div class="map-slot" id="mapSlot"></div><div class="src-bar" id="srcBar" aria-label="Use your own sound">
         <span class="src-bar-btns">
           <button type="button" class="src-chip" id="barUpload"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"/><path d="M7 9l5 -5l5 5"/><path d="M12 4l0 12"/></svg><span>Upload</span></button>
           <button type="button" class="src-chip" id="barRecord"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1 -6 0z"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v4"/><path d="M8 21h8"/></svg><span>Record</span></button>
@@ -381,7 +400,7 @@
           <span class="tl-caption">Key map</span>
           <div class="info-tabs" id="infoTabs" role="tablist" aria-label="Card view" hidden>
             <button type="button" role="tab" class="info-tab" id="tabKeymap" aria-selected="true" aria-controls="tlTrack">Key map</button>
-            <button type="button" role="tab" class="info-tab" id="tabLayers" aria-selected="false" aria-controls="layersPanel" tabindex="-1">Layers<span class="tab-count" id="layersCount"></span></button>
+            <button type="button" role="tab" class="info-tab" id="tabLayers" aria-selected="false" aria-controls="layersPanel" tabindex="-1">Lanes<span class="tab-count" id="layersCount"></span></button>
           </div>
           <span class="tl-actions">
           <button type="button" class="tl-reset" id="resetAll" hidden data-tip="Put every key back where it started">
@@ -391,8 +410,10 @@
           </span>
         </div>
         <div class="src-tabs" id="srcTabs" hidden></div>
-        <div class="tl-track" id="tlTrack" data-tip="Drag a mark to move that key"><canvas class="tl-wave" id="tlWave" aria-hidden="true"></canvas></div>
-        <div class="tl-times"><span>0:00</span><span id="tlEnd">0:00</span></div>
+        <div class="tl-map" id="tlMap">
+          <div class="tl-track" id="tlTrack"><canvas class="tl-wave" id="tlWave" aria-hidden="true"></canvas></div>
+          <div class="tl-times"><span id="tlStart">0:00</span><div class="tl-over" id="tlOver" aria-hidden="true" data-tip="Slide the window to move along · pull its edges to zoom"><canvas class="tl-over-wave" id="tlOverWave"></canvas><div class="tl-win" id="tlWin"></div></div><span id="tlEnd">0:00</span><button type="button" class="tl-fit" id="tlFit" hidden aria-label="Show the whole sound"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16"/><path d="M7 9l-3 3l3 3"/><path d="M17 9l3 3l-3 3"/></svg><span>Whole sound</span></button></div>
+        </div>
         <div class="layers" id="layersPanel" role="tabpanel" aria-labelledby="tabLayers" hidden>
           <div class="ly-body">
             <div class="ly-list" id="lyList"></div>
@@ -411,10 +432,18 @@
       <div class="editor">
         <span class="ed-cap" id="edKey">1</span>
         <div class="ed-text">
-          <div class="ed-time"><span>starts at</span> <b id="edTime">–:––</b></div>
+          <div class="ed-time"><span>starts at</span> <b id="edTime">–:––</b> <a class="ed-src" id="edSrc" href="#" target="_blank" rel="noopener" hidden data-tip="Open the song at this moment">original ↗</a></div>
           <div class="ed-help" id="edHelp">Drag its mark to move it</div>
         </div>
         <div class="ed-actions">
+          <div class="ed-fx" id="edFx" hidden>
+            <button type="button" class="icon-btn sm ed-rev" id="revKey" aria-pressed="false" aria-label="Play this key backwards" data-tip="Play it backwards">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12h-14"/><path d="M10 7l-5 5l5 5"/><path d="M4 5v14"/></svg>
+            </button>
+            <button type="button" class="icon-btn sm ed-rev" id="ringKey" aria-pressed="false" aria-label="Let this key ring: the next hit won't cut it" data-tip="Let it ring · the next hit won't cut it">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12c2-4 4-4 6 0s4 4 6 0s4-4 6 0"/></svg>
+            </button>
+          </div>
           <button type="button" class="icon-btn sm" id="resetKey" aria-label="Put this key back where it started" data-tip="Back to its original spot" hidden>
             <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14l-4 -4l4 -4"/><path d="M5 10h11a4 4 0 1 1 0 8h-1"/></svg>
           </button>
@@ -423,6 +452,9 @@
           </button>
           <button type="button" class="icon-btn sm" id="nudgeUp" aria-label="Move key 0.1 seconds later" data-tip="0.1s later">
             <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6l-6 6"/></svg>
+          </button>
+          <button type="button" class="icon-btn sm key-rec" id="keyRecBtn" aria-pressed="false" aria-label="Hold to record into this key" data-tip="Hold to record into this key">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5a3 3 0 0 1 6 0v5a3 3 0 0 1 -6 0z"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M8 21l8 0"/><path d="M12 17l0 4"/></svg>
           </button>
           <button type="button" class="btn btn-quiet btn-sm" id="captureBtn" data-tip="Move this key to where the video is paused">Use video spot</button>
         </div>
@@ -479,6 +511,9 @@
                 <button type="button" class="metro-chip" id="metroAccent" aria-pressed="true">4/4 accent</button>
                 <button type="button" class="metro-chip" id="metroVol">Medium</button>
                 <button type="button" class="metro-chip metro-snap" id="metroSnap" aria-pressed="false">Snap to beat · off</button>
+                <button type="button" class="metro-chip" id="metroMidi" aria-pressed="false" data-tip="Send your keys as notes, plus a tempo clock, to your music app (Chrome, Edge, Firefox)">MIDI out · off</button>
+                <button type="button" class="metro-chip" id="metroLink" aria-pressed="false" data-tip="Ableton Link: share tempo and bar with Live, Bitwig, Traktor and Link apps on this computer (needs the samppl Link helper)">Link · off</button>
+                <button type="button" class="metro-chip metro-swing" id="metroSwing" aria-pressed="false" data-tip="Push every second step late, like an MPC · keys - and =">Swing · off</button>
               </div>
               <button type="button" class="btn btn-primary metro-start" id="metroToggle" aria-pressed="false">
                 <svg class="ico ico-play" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M7 4.7v14.6a1 1 0 0 0 1.5.86l12-7.3a1 1 0 0 0 0-1.72l-12-7.3A1 1 0 0 0 7 4.7z"/></svg>
@@ -510,6 +545,30 @@
                 <svg class="ico ico-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></svg>
                 <span id="drumToggleLabel">Start</span>
               </button>
+            </div>
+          </div>
+          <div class="opt metro shape" id="shapeWrap">
+            <div class="metro-pill" id="shapePill">
+              <button type="button" class="metro-open" id="shapeOpen" aria-expanded="false" aria-controls="shapePop" data-tip="Shape your sound · Colour, Era, Space">
+                <span class="metro-dot" aria-hidden="true"></span>
+                <svg class="ico metro-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12c1.5-5 3.5-5 5 0s3.5 5 5 0s3.5-5 5 0c.6 2 1.4 3 3 3"/></svg>
+                <span id="shapeName">Shape</span>
+                <svg class="ico metro-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6l6 -6"/></svg>
+              </button>
+            </div>
+            <div class="metro-pop shape-pop" id="shapePop" hidden role="dialog" aria-label="Shape your sound">
+              <label class="drum-vol"><span>Colour</span><input type="range" id="shapeColour" min="-100" max="100" step="1" value="0" aria-label="Colour: left is darker, right is thinner"></label>
+              <div class="shape-scale" aria-hidden="true"><span>darker</span><span>thinner</span></div>
+              <div class="shape-eras" id="shapeEras" role="radiogroup" aria-label="Era">
+                <button type="button" class="metro-chip" role="radio" aria-checked="true" data-era="">Clean</button>
+                <button type="button" class="metro-chip" role="radio" aria-checked="false" data-era="sp" data-tip="12-bit at 26 kHz: gritty, punchy">SP-1200</button>
+                <button type="button" class="metro-chip" role="radio" aria-checked="false" data-era="mpc" data-tip="12-bit at 40 kHz: warm, nearly clean">MPC60</button>
+                <button type="button" class="metro-chip" role="radio" aria-checked="false" data-era="sk" data-tip="8-bit at 9.4 kHz: crunchy toy keyboard">SK-1</button>
+                <button type="button" class="metro-chip" role="radio" aria-checked="false" data-era="vinyl" data-tip="Dust, crackle, a rolled-off top">Vinyl</button>
+              </div>
+              <label class="drum-vol"><span>Space</span><input type="range" id="shapeSpace" min="0" max="100" step="1" value="0" aria-label="Space: reverb amount"></label>
+              <div class="drum-note" id="shapeNote">On your own sounds</div>
+              <button type="button" class="metro-chip shape-reset" id="shapeReset" hidden>Reset</button>
             </div>
           </div>
           <button type="button" class="more-btn" id="moreBtn" aria-expanded="false" data-tip="Sound length, 16 or 36 keys, Shuffle, Save keys">
@@ -544,6 +603,10 @@
           <button type="button" class="btn btn-quiet adv" id="saveKeys" aria-label="Save keys" data-tip="Save every key's spot to My keys">
             <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 7v14l-6 -4l-6 4v-14a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4z"/></svg>
             <span>Save keys</span>
+          </button>
+          <button type="button" class="btn btn-quiet skip-btn" id="skipBtn" hidden data-tip="Keep the last 30 seconds you played as a samppl">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14l-4 -4l4 -4"/><path d="M5 10h11a4 4 0 1 1 0 8h-1"/></svg>
+            <span>That was good</span>
           </button>
           <button type="button" class="btn rec-btn" id="recBtn" aria-pressed="false" data-tip="Record a samppl · Enter">
             <span class="rec-dot" aria-hidden="true"></span><span id="recLabel">Record</span>
@@ -730,6 +793,7 @@
     <div class="story-side">
       <div class="story-title">Story Mode</div>
       <p class="story-help" id="storyHelp">Play your keys. They light up here too.</p>
+      <label class="story-ba" id="storyBAWrap" hidden><input type="checkbox" id="storyBA"> Start with the original <span class="story-ba-sub">before / after</span></label>
       <button type="button" class="btn btn-primary story-rec" id="storyRec">
         <span class="rec-dot" aria-hidden="true"></span><span id="storyRecLabel">Record video</span>
       </button>

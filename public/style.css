@@ -698,7 +698,7 @@ body.is-loading .np-sub,
   position: absolute;
   bottom: calc(100% + 3px);
   left: 50%;
-  transform: translateX(-50%);
+  transform: translateX(calc(-50% + var(--lean, 0px)));
   padding: 1px 7px;
   border-radius: 6px;
   background: var(--ink);
@@ -728,11 +728,104 @@ body.is-loading .np-sub,
 
 .tl-head.is-on { opacity: 1; }
 
-.timeline.is-dragging .tl-track { cursor: grabbing; }
+.tl-map.is-dragging .tl-track { cursor: grabbing; }
+.tl-map.is-trimming .tl-track { cursor: ew-resize; }
+.tl-map.is-pitching .tl-track { cursor: ns-resize; }
+
+/* The selected key's chop: drag it, pull its end, scroll on it to stretch.
+   Stripes spread out as it stretches and close up as it shrinks. */
+.tl-span {
+  position: absolute;
+  top: 28px;
+  bottom: 8px;
+  min-width: 4px;
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--c, var(--pop-peach)) 20%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c, var(--pop-peach)) 55%, transparent);
+  cursor: grab;
+  z-index: 1;
+  transition: background-size 0.12s var(--ease);
+}
+.tl-span[hidden] { display: none; }
+.tl-hover {
+  position: absolute;
+  top: 28px;
+  bottom: 8px;
+  min-width: 4px;
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--c, var(--pop-peach)) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c, var(--pop-peach)) 35%, transparent);
+  pointer-events: none;
+}
+.tl-hover[hidden] { display: none; }
+.tl-hover::after {
+  content: attr(data-key);
+  position: absolute;
+  bottom: calc(100% + 3px);
+  left: 0;
+  transform: translateX(-50%);
+  padding: 0 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--c, var(--pop-peach)) 80%, transparent);
+  color: var(--pop-ink);
+  font: 600 11px/1.5 var(--font-ui);
+}
+.tl-span-end {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  right: -7px;
+  width: 14px;
+  cursor: ew-resize;
+  display: none;
+}
+.tl-span .tl-span-end { display: block; }
+.tl-span.is-thin .tl-span-end { display: none; }
+.tl-span-end::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 5px;
+  width: 4px;
+  border-radius: 3px;
+  background: var(--c, var(--pop-peach));
+  transition: transform 0.12s var(--ease);
+}
+.tl-span-end:hover::after,
+.tl-map.is-trimming .tl-span-end::after { transform: scaleX(1.5); }
+.tl-span-tag {
+  position: absolute;
+  bottom: calc(100% + 3px);
+  left: calc(var(--lean, 0px) + 18px);
+  white-space: nowrap;
+  font: 600 11px/1.5 var(--font-ui);
+  color: var(--c, var(--pop-peach));
+  pointer-events: none;
+}
+.tl-span-tag:empty { display: none; }
+
+/* The map's moving layer: marks, the selected block, hover and playheads ride
+   it, so zooming is just making it wider than the track and sliding it. */
+.tl-track { overflow: hidden; }
+.tl-inner { position: absolute; top: 0; bottom: 0; left: 0; width: 100%; }
+.tl-map.is-zoomed .tl-track { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pop-peach) 35%, var(--line)); }
+.tl-fit {
+  border: 0;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: none;
+  color: var(--pop-peach);
+  font: 600 12px/1.6 var(--font-ui);
+  cursor: pointer;
+}
+.tl-fit:hover { background: color-mix(in srgb, var(--pop-peach) 14%, transparent); }
+.tl-fit[hidden] { display: none; }
 
 .tl-times {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   margin-top: 6px;
   color: var(--ink-3);
   font-size: 12px;
@@ -764,11 +857,22 @@ body.is-loading .np-sub,
   font-size: 17px;
 }
 
+.ed-cap.is-drag { cursor: grab; position: relative; }
+.ed-cap.is-drag:active { cursor: grabbing; }
+.ed-cap.is-drag::after {
+  content: ""; position: absolute; right: -3px; bottom: -3px; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--pop-cyan) url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27%231B0F45%27 stroke-width=%273.5%27 stroke-linecap=%27round%27%3E%3Cpath d=%27M12 5v12M6 12l6 6l6-6%27/%3E%3C/svg%3E") center / 9px no-repeat;
+}
+.ed-cap.is-drag:hover { box-shadow: inset 0 0 0 2px var(--pop-cyan), 0 2px 0 var(--key-edge); }
+
 .ed-text { min-width: 0; }
 
 .ed-time { color: var(--ink-3); font-size: 13px; }
 .ed-time b { color: var(--ink); font-weight: 560; font-size: 15px; font-feature-settings: "tnum" 1; }
-.ed-help { color: var(--ink-3); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ed-src { margin-left: 6px; color: var(--ink-3); font-size: 12px; text-decoration: none; border-bottom: 1px dotted currentColor; white-space: nowrap; }
+.ed-src:hover, .ed-src:focus-visible { color: var(--ink); }
+.ed-src[hidden] { display: none; }
+.ed-help { color: var(--ink-3); font-size: 12.5px; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 
 .ed-actions {
   display: flex;
@@ -894,6 +998,7 @@ body[data-layout="16"] .rec-group #takePlay { flex: 1; min-width: 0; }
 }
 
 .metro-pop[hidden] { display: none; }
+.metro-pop { max-width: calc(100vw - 24px); }
 
 .metro-head {
   display: flex;
@@ -2135,11 +2240,11 @@ body.is-recording::before {
 @media (max-width: 560px) {
   :root { --gutter: 20px; }
 
-  .ed-help { display: none; }
+  .ed-help { font-size: 12px; flex-basis: 100%; }
   .ed-time > span { display: none; }
   .editor { flex-wrap: wrap; row-gap: 10px; }
-  .ed-text { flex: 1 0 auto; }
-  .ed-actions { margin-left: 0; }
+  .ed-text { flex: 1 1 calc(100% - 64px); min-width: 0; }
+  .ed-actions { margin-left: 0; flex-wrap: wrap; max-width: 100%; }
   .ed-actions .btn { padding: 0 10px; }
   .deck-bar { gap: 8px 6px; }
   .seg { padding: 2px; border-radius: 10px; gap: 1px; }
@@ -2525,10 +2630,9 @@ body.is-mic-rec .sc-screen { display: none; }
 body.is-mic-rec .au-live { display: inline-flex; }
 
 .tl-wave {
-  position: absolute; inset: 6px 4px; width: calc(100% - 8px); height: calc(100% - 12px);
-  display: none; opacity: 0.55; pointer-events: none;
+  position: absolute; inset: 6px 0; width: 100%; height: calc(100% - 12px);
+  display: none; pointer-events: none;
 }
-body[data-source="au"] .tl-wave { display: block; }
 body[data-source="au"] #captureBtn { display: none; }
 
 /* Once the first-visit key tip is done it gives its room back to the pill. */
@@ -2957,7 +3061,7 @@ button, a, input, select, label, summary, [role="button"], [role="radio"] { touc
 
 /* YouTube hint sits just under the video, never on top of the player. */
 .screen { position: relative; z-index: 3; }
-.video-hint { top: calc(100% + 8px); bottom: auto; z-index: 30; width: max-content; max-width: min(100%, 92vw); font-size: 12.5px; }
+.video-hint { top: calc(100% + 8px); bottom: auto; z-index: 30; width: max-content; max-width: min(100%, 92vw); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- drum loop pill (shares the metronome pill's look) ---------- */
 .drum-pop { width: 244px; }
@@ -2967,6 +3071,13 @@ button, a, input, select, label, summary, [role="button"], [role="radio"] { touc
 .drum-vol { display: flex; align-items: center; gap: 10px; color: var(--ink-3); font: 560 12px/1 var(--font-ui); }
 .drum-vol input { flex: 1; min-width: 0; accent-color: var(--pop-yellow); }
 .drum-note { color: var(--ink-3); font: 520 11.5px/1.3 var(--font-ui); }
+.shape-pop { width: 264px; }
+.shape-scale { display: flex; justify-content: space-between; margin: -6px 0 0 58px; color: var(--ink-3); font: 520 10.5px/1 var(--font-ui); }
+.shape-eras { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.shape-eras .metro-chip { padding-left: 4px; padding-right: 4px; }
+.shape-pop input[type="range"] { accent-color: var(--pop-peach, #FF9F6B); }
+.shape-reset { justify-self: start; }
+.shape-reset[hidden] { display: none; }
 #drumName { white-space: nowrap; }
 /* Phones: the drums pill is just its icon (or its beat dot), so it shares the row. */
 @media (max-width: 560px) { #drumName { display: none; } }
@@ -3075,7 +3186,7 @@ body.is-mic-rec .src-bar { display: none !important; }
 /* Where the card can grow without moving anything (phones, where it comes
    last; wide 16-key layouts, where it has its own column) the Layers view
    simply replaces the key map. */
-.info.show-layers:not(.ly-overlay) .timeline > :is(.src-tabs, .tl-track, .tl-times),
+.info.show-layers:not(.ly-overlay) .timeline > :is(.src-tabs, .tl-map),
 .info.show-layers:not(.ly-overlay) .editor { display: none !important; }
 /* Elsewhere the card's height sets where the keys start, so the key map keeps
    its room (just invisible) and Layers is drawn over exactly that room. */
@@ -3083,7 +3194,7 @@ body.is-mic-rec .src-bar { display: none !important; }
 @media (min-width: 861px) { body[data-layout="36"] .info { --ly-overlay: 1; } }
 @media (min-width: 861px) and (max-width: 1020px) { body[data-layout="16"] .info { --ly-overlay: 1; } }
 .info.ly-overlay { position: relative; }
-.info.ly-overlay.show-layers .timeline > :is(.src-tabs, .tl-track, .tl-times),
+.info.ly-overlay.show-layers .timeline > :is(.src-tabs, .tl-map),
 .info.ly-overlay.show-layers .editor { visibility: hidden; pointer-events: none; }
 .info.ly-overlay .layers { position: absolute; left: 18px; right: 18px; top: var(--ly-top, 64px); bottom: 14px; z-index: 2; }
 .info.ly-overlay .ly-body { height: 100%; }
@@ -3093,14 +3204,14 @@ body.is-mic-rec .src-bar { display: none !important; }
 .layers[hidden] { display: none; }
 .ly-body { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 
-.ly-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.ly-list { display: flex; flex-direction: column; gap: 6px; }
 .ly-chip {
-  display: inline-flex; align-items: center; height: 28px; padding-right: 2px; border-radius: 999px;
+  display: inline-flex; align-items: center; height: 28px; padding-right: 2px; border-radius: 9px;
   background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--line-2);
 }
 .ly-pick {
   display: inline-flex; align-items: center; gap: 6px; height: 100%; padding: 0 6px 0 10px;
-  border: 0; border-radius: 999px; background: transparent; color: var(--ink);
+  border: 0; border-radius: 8px; background: transparent; color: var(--ink);
   font: 600 12px/1 var(--font-ui); cursor: pointer;
 }
 .ly-pick:hover .ly-name { text-decoration: underline; text-underline-offset: 2px; }
@@ -3108,7 +3219,7 @@ body.is-mic-rec .src-bar { display: none !important; }
 .ly-n { color: var(--ink-3); font-weight: 560; font-feature-settings: "tnum" 1; }
 .ly-ico {
   display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0;
-  border: 0; border-radius: 999px; background: transparent; color: var(--ink-3); cursor: pointer;
+  border: 0; border-radius: 7px; background: transparent; color: var(--ink-3); cursor: pointer;
 }
 .ly-ico .ico { width: 15px; height: 15px; }
 .ly-ico:hover { background: var(--surface-4); color: var(--ink); }
@@ -3178,6 +3289,8 @@ body[data-layout="16"] .pad-name { left: 15px; bottom: 14px; font-size: 13px; }
 @media (max-width: 560px) {
   body[data-layout="36"] .pad-name { display: none !important; }
   body[data-layout="36"] .pad.has-name .pad-pos { display: block; }
+  /* Short phone keycaps: the name sits small under the letter, not over it. */
+  body[data-layout="16"] .pad-name { left: 9px; right: 4px; bottom: 6px; font-size: 10.5px; }
 }
 
 /* ---------- beginner first: advanced deck controls behind "More" ---------- */
@@ -3261,3 +3374,352 @@ body.story-open { overflow: hidden; }
 @media (max-width: 860px) {
   .daily-btn .daily-label { display: none; }
 }
+
+/* ---------- Tape, Reverse, Trim and Swing (Dec 10, 2026) ---------- */
+/* A shaped key says how, top right: "+4", "−5", "◂" (backwards). */
+.pad-fx {
+  position: absolute; top: 9px; right: 11px; white-space: nowrap;
+  color: var(--ink-3); font: 650 11px/1 var(--font-ui);
+  font-feature-settings: "tnum"; letter-spacing: 0.01em;
+  pointer-events: none; transition: color 0.14s var(--ease);
+}
+.pad.has-src .pad-fx { right: 22px; }
+.pad.has-fx .pad-fx { color: var(--pop-yellow); }
+.pad.is-on .pad-fx { color: var(--pop-ink); }
+body[data-layout="16"] .pad-fx { top: 15px; right: 15px; font-size: 13px; }
+body[data-layout="16"] .pad.has-src .pad-fx { right: 28px; }
+.board.is-charging .pad-fx, .pad.is-warming .pad-fx { opacity: 0; }
+@media (max-width: 560px) {
+  /* Phone keys are too small for the text: a yellow dot says the key is shaped. */
+  body[data-layout="36"] .pad-fx { top: 4px; left: 4px; right: auto; width: 5px; height: 5px; border-radius: 50%; font-size: 0; }
+  body[data-layout="36"] .pad.has-fx .pad-fx { background: var(--pop-yellow); }
+}
+
+/* Key editor: tape stepper and reverse, only for your own sounds. */
+.ed-fx { display: flex; align-items: center; gap: 4px; padding-right: 6px; margin-right: 2px; border-right: 1px solid rgba(255, 255, 255, 0.08); }
+.ed-fx[hidden] { display: none; }
+.ed-tape {
+  min-width: 30px; text-align: center; color: var(--ink-3);
+  font: 650 13px/1 var(--font-ui); font-feature-settings: "tnum";
+}
+.ed-tape.is-on { color: var(--pop-yellow); }
+.ed-rev[aria-pressed="true"] { background: var(--pop-yellow); color: var(--pop-ink); }
+.ed-rev[aria-pressed="true"]:hover { background: var(--pop-yellow); color: var(--pop-ink); }
+
+/* Metronome: swing gets its own row under Snap. */
+.metro-chip.metro-swing { grid-column: 1 / -1; }
+
+/* ---------- Lanes: lanes, sections, the song (Dec 10, 2026) ----------
+   Colour = lane, lit only while it matters. One peach sticker with the
+   ultramarine edge marks the moment a loop becomes a song. */
+.ly-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ly-chip.is-sel { box-shadow: inset 0 0 0 1.5px var(--c); }
+.ly-pat {
+  min-width: 22px; height: 22px; margin: 0 2px; padding: 0 5px; border: 0; border-radius: 6px;
+  background: var(--surface-4); color: var(--ink-2); font: 700 11.5px/1 var(--font-ui); cursor: pointer;
+}
+.ly-pat:hover { color: var(--ink); }
+.ly-pat.is-on { background: color-mix(in srgb, var(--c) 70%, #202027); color: var(--pop-ink); }
+.ly-chip.ly-drums .ly-pick { padding-right: 8px; }
+.ly-add, .ly-keep, .ly-songrec, .ly-tool, .ly-make, .ly-songplay, .ly-sec-n, .ly-ent-n {
+  height: 28px; padding: 0 10px; border: 0; border-radius: 8px; cursor: pointer;
+  font: 600 12px/1 var(--font-ui); white-space: nowrap;
+}
+.ly-add { background: transparent; color: var(--ink-3); box-shadow: inset 0 0 0 1px var(--line-2); }
+.ly-add:hover { color: var(--ink); background: var(--surface-3); }
+.ly-keep { background: var(--surface-3); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-2); }
+.ly-keep:hover { background: var(--surface-4); }
+.ly-tool { background: transparent; color: var(--ink-2); }
+.ly-tool:hover { background: var(--surface-3); color: var(--ink); }
+.ly-out { display: inline-flex; gap: 2px; margin-left: auto; }
+.ly-sec, .ly-ent { display: inline-flex; align-items: center; height: 28px; border-radius: 8px; background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--line-2); }
+.ly-sec-n, .ly-ent-n { background: transparent; color: var(--ink); padding: 0 8px; font-feature-settings: "tnum" 1; }
+.ly-sec-n { min-width: 28px; font-family: var(--font-display); font-size: 13.5px; }
+.ly-sec-x, .ly-ent-x {
+  width: 20px; height: 28px; padding: 0; border: 0; background: transparent; color: var(--ink-3);
+  font: 600 13px/1 var(--font-ui); cursor: pointer; border-radius: 0 8px 8px 0;
+}
+.ly-sec-x:hover, .ly-ent-x:hover { color: var(--ink); }
+.ly-sec.is-cur { box-shadow: inset 0 0 0 1.5px var(--ink-2); }
+.ly-sec.is-now, .ly-ent.is-now { background: color-mix(in srgb, var(--pop-yellow) 72%, #202027); box-shadow: none; }
+.ly-sec.is-now button, .ly-ent.is-now button { color: var(--pop-ink); }
+.ly-ent.has-drop .ly-ent-n::after { content: '·'; margin-left: 4px; color: var(--pop-orange); font-weight: 900; }
+.ly-ent.is-now.has-drop .ly-ent-n::after { color: var(--pop-ink); }
+.ly-make {
+  background: var(--pop-peach); color: var(--pop-ink); font-weight: 750;
+  box-shadow: 0 0 0 2px #4A35FF, 0 3px 0 2px #1B0F45;
+  transition: transform 0.12s var(--ease);
+}
+.ly-make:hover { transform: translateY(-1px) rotate(-1deg); }
+.ly-make:active { transform: translateY(1px); }
+.ly-songplay { display: inline-flex; align-items: center; gap: 6px; background: var(--surface-3); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-2); }
+.ly-songplay .ico { width: 13px; height: 13px; }
+.ly-songplay.is-on { background: var(--ink); color: var(--bg); box-shadow: none; }
+.ly-row button:focus-visible { outline: 2px solid var(--pop-yellow); outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) { .ly-make { transition: none; } .ly-make:hover { transform: none; } }
+@media (max-width: 560px) {
+  .ly-out { margin-left: 0; }
+  .ly-add, .ly-keep, .ly-songrec, .ly-tool, .ly-make, .ly-songplay { height: 32px; }
+  .ly-sec, .ly-ent, .ly-sec-n, .ly-ent-n, .ly-sec-x, .ly-ent-x { height: 32px; }
+}
+
+/* Skip Back: "That was good" keeps the last 30 s you played */
+.skip-btn { color: var(--pop-ink); background: var(--pop-green); border-color: transparent; font-weight: 620; }
+.skip-btn:hover { filter: brightness(1.05); }
+.skip-btn[hidden] { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .skip-btn:not([hidden]) { animation: skip-in 220ms ease-out; }
+  @keyframes skip-in { from { transform: translateY(4px); opacity: 0; } to { transform: none; opacity: 1; } }
+}
+
+/* Record into a key / Swap */
+.key-rec { touch-action: none; }
+.key-rec.is-rec { background: #FF375F; color: #fff; box-shadow: 0 0 0 3px rgba(255, 55, 95, 0.28); }
+@media (prefers-reduced-motion: no-preference) {
+  .key-rec.is-rec { animation: keyrec-pulse 1s ease-in-out infinite; }
+  @keyframes keyrec-pulse { 50% { box-shadow: 0 0 0 6px rgba(255, 55, 95, 0.12); } }
+}
+
+/* Story: before / after */
+.story-ba { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; font-size: 14px; color: var(--ink-2, #C9C7C0); cursor: pointer; margin: 4px 0 10px; }
+.story-ba input { width: 18px; height: 18px; accent-color: var(--pop-green); }
+.story-ba-sub { grid-column: 2; font-size: 12px; color: var(--ink-3, #86847E); }
+
+/* Record song */
+.ly-songrec { background: var(--surface-3); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-2); }
+.ly-songrec:hover { background: var(--surface-4); }
+.ly-songrec.is-on { box-shadow: none; background: #FF375F; color: #fff; border-color: transparent; }
+
+/* Share menu: remix switch */
+.share-remix { position: relative; }
+.share-switch { flex: none; margin-left: auto; align-self: center; width: 34px; height: 20px; border-radius: 10px; background: var(--surface-4, #3A3A44); position: relative; transition: background .15s; }
+.share-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.share-remix[aria-checked="true"] .share-switch { background: var(--pop-green); }
+.share-remix[aria-checked="true"] .share-switch::after { transform: translateX(14px); }
+@media (prefers-reduced-motion: reduce) { .share-switch, .share-switch::after { transition: none; } }
+
+/* ==========================================================================
+   Layout pass (Dec 2026): keycaps that read at any size, a 16-key column
+   that can't starve itself, and in-between widths that line up.
+   ========================================================================== */
+
+/* Every keycap is a size container, so its letter and sound name are sized by
+   the key itself, not by the screen: short or narrow keys never overlap text. */
+.pad { container: pad / size; }
+
+/* 16 keys, short pads (laptops, small tablets, phones on a short screen). */
+@container pad (max-height: 80px) {
+  body[data-layout="16"] .pad .pad-key { top: 9px; left: 11px; font-size: 19px; }
+  body[data-layout="16"] .pad .pad-name { left: 11px; right: 6px; bottom: 8px; font-size: 11.5px; }
+  body[data-layout="16"] .pad .pad-fx { top: 10px; right: 11px; font-size: 11.5px; }
+  body[data-layout="16"] .pad .pad-pos { left: 11px; right: 11px; bottom: 10px; }
+}
+@container pad (max-height: 62px) {
+  body[data-layout="16"] .pad .pad-key { top: 7px; left: 9px; font-size: 17px; }
+  body[data-layout="16"] .pad .pad-name { left: 9px; bottom: 6px; font-size: 10.5px; }
+  body[data-layout="16"] .pad .pad-fx { top: 8px; right: 9px; }
+  body[data-layout="16"] .pad .pad-pos { left: 9px; right: 9px; bottom: 7px; }
+}
+
+/* 36 keys on tablets and small laptops: narrow caps get a tighter name so
+   "Fmaj7" or "E bass" fits instead of turning into "Fm…". */
+@media (min-width: 561px) {
+  @container pad (max-width: 64px) {
+    body[data-layout="36"] .pad .pad-key { left: 7px; top: 7px; font-size: 14px; }
+    body[data-layout="36"] .pad .pad-name { left: 6px; right: 3px; bottom: 6px; font-size: 10px; letter-spacing: 0; }
+  }
+  @container pad (max-width: 40px) {
+    body[data-layout="36"] .pad.has-name .pad-name { display: none; }
+    body[data-layout="36"] .pad.has-name .pad-pos { display: block; }
+  }
+}
+
+/* 16 keys, small laptops (861-1020px): keep the desktop's two columns
+   (video and key map left, pads right) instead of stacking the pads under a
+   full-width video where they ended up as 56px squares below the fold. */
+@media (min-width: 861px) and (max-width: 1020px) {
+  body[data-layout="16"] .stage {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto 1fr;
+    grid-template-areas: "screen deck" "info deck";
+    --p: clamp(60px, min(calc((100vh - 250px) / 4.4), calc((var(--fit-h, 9999px) - 30px) / 4)), 122px);
+  }
+  body[data-layout="16"] .player-frame { width: 100%; }
+}
+
+/* 16 keys, tablets: pads at least 72px tall rather than flat 160x56 strips;
+   on a short screen the page scrolls a little instead. */
+@media (min-width: 561px) and (max-width: 860px) {
+  body[data-layout="16"] .stage { --p: clamp(72px, min(calc((100vw - 2 * var(--gutter) - 30px) / 4), calc((var(--fit-h, 9999px) - 30px) / 4)), 118px); }
+}
+
+/* 16 keys, desktop: the right column has a floor, so its buttons sit in three
+   tidy rows instead of wrapping into six (which pushed the pads down, which
+   shrank them, which narrowed the column again). The pads fill the column. */
+@media (min-width: 861px) {
+  body[data-layout="16"] .deck { width: max(calc(var(--p) * 4 + 30px), 410px); }
+  body[data-layout="16"] .board,
+  body[data-layout="16"] .board-row { width: 100%; }
+  body[data-layout="16"] .pad { flex: 1 1 0; width: auto; }
+}
+
+/* In-between widths (big phones sideways, small tablets): the action buttons
+   share a full row like on phones, and short rows start at the left instead
+   of flying to opposite edges. */
+@media (min-width: 561px) and (max-width: 860px) {
+  .deck-bar { justify-content: flex-start; }
+  .rec-group { width: 100%; margin-left: 0; justify-content: flex-start; }
+  .rec-group > .btn { flex: 1 1 0; min-width: max-content; }
+  .rec-group .take { flex: 1 0 100%; }
+}
+
+/* The key editor follows the width of its own card, not the screen: in a
+   narrow column (16 keys on a small laptop) or on a phone, the key and its
+   time and hint take one row and the buttons the next, so the hint never
+   gets squeezed into a sliver between them. */
+.info { container: info / inline-size; }
+@container info (max-width: 520px) {
+  .editor { flex-wrap: wrap; row-gap: 10px; }
+  .ed-text { flex: 1 1 calc(100% - 64px); min-width: 0; }
+  .ed-actions { margin-left: 0; flex-wrap: wrap; max-width: 100%; }
+}
+
+/* Laptops (a 1366x768 screen leaves a page about 650px tall; a 1920 laptop at
+   125% about 750px): the song card on top gets compact so the whole keyboard
+   is on screen without scrolling. */
+@media (min-width: 861px) and (max-height: 800px) {
+  .info { padding: 12px 16px 10px; gap: 8px; }
+  .np-sub { margin-top: 2px; }
+  .tl-top { min-height: 20px; margin-bottom: 4px; }
+  .tl-top:not(:has(.info-tabs:not([hidden]))) .tl-caption { display: none; }
+  .tl-top:not(:has(.info-tabs:not([hidden]), .tl-actions > :not([hidden]))) { display: none; }
+  .tl-track { min-height: 46px; }
+  .editor { padding-top: 8px; }
+  .mic-dock { margin-top: 14px; }
+}
+
+/* ==========================================================================
+   The big screen is the editor (your own sounds). The key map moves into the
+   screen (dockMap in app.js): the wave at full size with its key letters, and
+   a strip of the whole sound under it whose window you slide and pull.
+   Songs keep their video here and their map in the card.
+   ========================================================================== */
+.tl-map { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.tl-span-tag { z-index: 3; }
+.tl-span.is-flip .tl-span-tag { left: auto; right: calc(100% - var(--lean, 0px) + 18px); }
+.tl-mark.has-label::after {
+  content: attr(data-key);
+  position: absolute; bottom: 100%; left: 50%;
+  transform: translateX(calc(-50% + var(--lean, 0px)));
+  padding-bottom: 3px;
+  color: var(--ink-3); font: 600 11px/1.3 var(--font-ui);
+  pointer-events: none;
+}
+.tl-mark.has-label { top: 28px; }
+.tl-mark.has-label.is-on::after { color: var(--c); }
+.tl-over { display: none; }
+.tl-fit .ico { display: none; }
+.map-slot { display: none; }
+
+body.map-docked .player-frame {              /* recording keeps the same size, so nothing jumps */
+  display: flex; flex-direction: column;
+  aspect-ratio: auto;
+  width: 100%;
+  background: #0B0B0F;
+}
+body.map-docked:not(.is-mic-rec) .au-screen { display: none; }
+body.map-docked:not(.is-mic-rec) .map-slot {
+  flex: 1; min-height: 0; display: flex; flex-direction: column;
+  padding: 10px 14px 10px;
+}
+body.map-docked .tl-track {
+  max-height: none; min-height: 0;
+  border-radius: 0; background: none; box-shadow: none;
+  touch-action: pan-y;             /* a finger can still scroll the page from here … */
+}
+body.map-docked .tl-track .tl-span { touch-action: none; }   /* … but the block is all yours */
+body.map-docked .tl-track::before { top: calc(50% + 13px); }
+body.map-docked .tl-wave { inset: 28px 0 2px; height: calc(100% - 30px); }
+body.map-docked .tl-mark { top: 28px; bottom: 2px; width: 1px; margin-left: 0; border-radius: 0; background: rgba(255, 255, 255, 0.16); }
+body.map-docked .tl-mark.is-on { width: 2px; background: var(--c, var(--pop-peach)); }
+body.map-docked .tl-mark.is-selected { width: 2px; background: var(--ink); }
+body.map-docked .tl-mark.is-selected.is-on { background: var(--c, var(--pop-peach)); }
+body.map-docked .tl-span, body.map-docked .tl-hover { top: 28px; bottom: 2px; }
+body.map-docked .tl-head {
+  top: 28px; bottom: 2px; width: 2px; height: auto; margin: 0 0 0 -1px;
+  border-radius: 0; box-shadow: none;
+}
+
+body.map-docked .tl-times { gap: 10px; margin-top: 8px; justify-content: flex-start; }
+body.map-docked .tl-times > span { flex: none; min-width: 34px; font-size: 11.5px; }
+body.map-docked #tlEnd { text-align: right; }
+body.map-docked .tl-over {
+  position: relative; flex: 1; min-width: 0; height: 30px; display: block;
+  border-radius: 7px; background: rgba(255, 255, 255, 0.035);
+  cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none;
+}
+body.map-docked .is-zoomed .tl-over { cursor: pointer; }
+.tl-over-wave { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+/* The window: what the big wave is showing. Its grips are always there, so
+   it's plain that they pull. */
+.tl-win {
+  position: absolute; top: 0; bottom: 0; min-width: 18px;
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  transition: box-shadow 0.15s var(--ease), background 0.15s var(--ease);
+}
+.tl-win::before, .tl-win::after {
+  content: ""; position: absolute; top: 8px; bottom: 8px; width: 3px; border-radius: 2px;
+  background: var(--ink-3); cursor: ew-resize;
+}
+.tl-win::before { left: 3px; }
+.tl-win::after { right: 3px; }
+.tl-over:hover .tl-win::before, .tl-over:hover .tl-win::after,
+.tl-over.is-active .tl-win::before, .tl-over.is-active .tl-win::after { background: var(--ink); }
+.is-zoomed .tl-win { background: rgba(255, 255, 255, 0.07); box-shadow: inset 0 0 0 1.5px var(--ink-2); cursor: grab; }
+.tl-over.is-active .tl-win { cursor: grabbing; }
+.tl-over.is-pulling, .tl-over.is-pulling .tl-win { cursor: ew-resize; }
+/* Its room is kept while hidden: the strip must not change size mid-drag. */
+body.map-docked .tl-fit {
+  flex: none; width: 30px; height: 30px; padding: 0; display: grid; place-items: center;
+  border-radius: 8px; color: var(--ink-2);
+}
+body.map-docked .tl-fit[hidden] { display: grid; visibility: hidden; }
+body.map-docked .tl-fit .ico { display: block; width: 17px; height: 17px; }
+body.map-docked .tl-fit span { display: none; }
+body.map-docked .tl-fit:hover { background: var(--surface-3); color: var(--ink); }
+
+/* The kit's "use your own sound" capsule gets its own row: it covered the wave. */
+body.map-docked .src-bar {
+  position: static; transform: none; flex: none; align-self: center;
+  margin: 0 0 10px; box-shadow: inset 0 0 0 1px var(--line-2);
+}
+
+/* The wave is the tool now, so it takes the wide column and the card the narrow one. */
+body.map-docked .timeline .tl-caption { display: none; }
+body.map-docked .tl-top:not(:has(.info-tabs:not([hidden]), .tl-actions > :not([hidden]))) { display: none; }
+@media (min-width: 861px) {
+  body.map-docked[data-layout="36"] .stage { grid-template-columns: minmax(0, 1.9fr) minmax(320px, 1fr); }
+  body.map-docked[data-layout="36"] .player-frame { min-height: clamp(236px, calc(100vh - 470px), 320px); }
+  body.map-docked[data-layout="16"] .player-frame { height: clamp(250px, calc(100vh - 380px), 440px); }
+}
+@media (max-width: 860px) {
+  body.map-docked .player-frame { height: clamp(216px, 30vh, 320px) !important; }
+}
+@media (max-width: 560px) {
+  body.map-docked .player-frame { height: 216px !important; }
+  body.map-docked:not(.is-mic-rec) .map-slot { padding: 8px 12px 8px; }
+  body.map-docked .tl-times { gap: 8px; margin-top: 6px; }
+}
+body.map-docked .tl-map.is-zoomed .tl-track { box-shadow: none; }
+/* A short-lived hint can land on the controls under the video: solid, so both stay readable. */
+.video-hint { background: var(--surface-3); }
+/* Own sounds have no picture: show the plain tile, not a broken-image mark. */
+:is(.beat-thumb, .song-row) img[src=""] { visibility: hidden; }
+/* Behind a stretched block: the sound there isn't showing, so neither is its key. */
+.tl-mark.is-covered { visibility: hidden; }
+/* Your own sound in the card's small map: letters on top, the wave below them. */
+body:not(.map-docked) .has-wave .tl-track { min-height: 64px; }
+body:not(.map-docked) .has-wave .tl-wave { inset: 27px 0 4px; height: calc(100% - 31px); }
+body:not(.map-docked) .has-wave :is(.tl-span, .tl-hover, .tl-mark) { top: 27px; bottom: 4px; }
+body:not(.map-docked) .has-wave .tl-track::before { top: calc(50% + 11px); }

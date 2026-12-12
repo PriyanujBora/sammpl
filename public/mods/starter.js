@@ -217,11 +217,14 @@ async function renderSlice(groove, s, sr) {
 
 /* groove = the drum module (for the drum slices). Returns
    { buffer, times[36], bpm, title }. */
-export async function renderStarter(groove) {
+export async function renderStarter(groove, shift) {
+  // shift: semitones to move the tonal parts (the kit is in C major / A minor).
+  let sh = Math.round(shift || 0);
+  let up = function (f) { return f * Math.pow(2, sh / 12); };
   let plan = [];
-  PLUCKS.forEach(function (n) { plan.push({ kind: 'pluck', f: hz(n), len: LEN.pluck }); });
-  CHORDS.forEach(function (c) { plan.push({ kind: 'chord', fs: c.map(hz), len: LEN.chord }); });
-  BASS.forEach(function (n) { plan.push({ kind: 'bass', f: hz(n), len: LEN.bass }); });
+  PLUCKS.forEach(function (n) { plan.push({ kind: 'pluck', f: up(hz(n)), len: LEN.pluck }); });
+  CHORDS.forEach(function (c) { plan.push({ kind: 'chord', fs: c.map(hz).map(up), len: LEN.chord }); });
+  BASS.forEach(function (n) { plan.push({ kind: 'bass', f: up(hz(n)), len: LEN.bass }); });
   DRUMS.forEach(function (d) { plan.push({ kind: 'drum', name: d, len: d === 'k808' ? LEN.k808 : LEN.drum }); });
 
   let total = 0.05;
@@ -253,5 +256,42 @@ export async function renderStarter(groove) {
       for (let k = 0; k < d.length; k++) d[k] *= g;
     }
   }
-  return { buffer: buffer, times: times, bpm: STARTER_BPM, title: 'Starter kit · lo-fi keys', names: STARTER_NAMES, roles: STARTER_ROLES };
+  return { buffer: buffer, times: times, bpm: STARTER_BPM, title: 'Starter kit · lo-fi keys', names: sh ? STARTER_NAMES.map(function (n, i) { return moveName(n, sh, STARTER_ROLES[i]); }) : STARTER_NAMES, roles: STARTER_ROLES };
+}
+
+// "Fmaj9" moved up 3 semitones -> "G#maj9" (sharps; drums keep their names).
+const PCS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+function movePc(name, sh) {
+  let m = /^([A-G]#?)/.exec(name);
+  if (!m) return name;
+  let i = PCS.indexOf(m[1]);
+  return PCS[((i + sh) % 12 + 12) % 12] + name.slice(m[1].length);
+}
+function moveName(n, sh, role) {
+  if (role === 'drums') return n;
+  return n.split('/').map(function (part) { return movePc(part, sh); }).join('/');
+}
+// The shift that puts the kit (C major / A minor) in a key such as "Eb", "F#m".
+export function shiftFor(key) {
+  let m = /^([A-G])(#|b)?(m)?$/.exec(String(key || ''));
+  if (!m) return 0;
+  let r = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
+  if (m[3]) r += 3;                       // minor: its relative major
+  r = ((r % 12) + 12) % 12;
+  return r > 6 ? r - 12 : r;              // the nearest way: never more than 6 semitones
+}
+// The keycap names of the kit moved by shift semitones.
+export function namesFor(shift) {
+  let sh = Math.round(shift || 0);
+  return sh ? STARTER_NAMES.map(function (n, i) { return moveName(n, sh, STARTER_ROLES[i]); }) : STARTER_NAMES.slice();
+}
+// Where each slice starts in the kit's sound (the same for every key).
+export function sliceTimes() {
+  let lens = [];
+  PLUCKS.forEach(function () { lens.push(LEN.pluck); });
+  CHORDS.forEach(function () { lens.push(LEN.chord); });
+  BASS.forEach(function () { lens.push(LEN.bass); });
+  DRUMS.forEach(function (d) { lens.push(d === 'k808' ? LEN.k808 : LEN.drum); });
+  let total = 0.05;
+  return lens.map(function (l) { let t = total; total += l + GAP; return Math.round(t * 1000) / 1000; });
 }

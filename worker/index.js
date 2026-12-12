@@ -28,12 +28,15 @@
      POST   /api/daily/flips/:id/report   report a flip (3 reports hide it)
      DELETE /api/daily/flips/:id          delete your own flip
 
+     GET    /api/pro/checkout             off to the provider's checkout (needs PRO_CHECKOUT_URL)
+     POST   /api/pro/webhook              the provider says an order was paid / refunded (signed)
+
    Sessions: random token in an HttpOnly cookie; only its SHA-256 is stored.
    State-changing requests must come from this site (Origin check +
    SameSite=Lax cookies). */
 
 import { ASSETS_MAP } from './assets.js';
-import { dayKey, dailyNumber, trackFor } from './daily.js';
+import { dayKey, dailyNumber, trackFor, themeFor } from './daily.js';
 
 const SESSION_COOKIE = 'ytk_session';
 const OAUTH_COOKIE = 'ytk_oauth';
@@ -46,6 +49,7 @@ const BEAT_ID_RE = /^[A-Za-z0-9_-]{6,24}$/;
 const VIDEO_RE = /^[A-Za-z0-9_-]{11}$/;
 // A saved song is a YouTube id or "sc:artist/track" (private links keep "/s-…").
 const SONG_RE = /^(?:[A-Za-z0-9_-]{11}|sc:[a-z0-9_-]+\/[a-z0-9_-]+(?:\/s-[A-Za-z0-9]+)?|au:[0-9a-f]{12})$/;
+const SHARE_ID_RE = /^[A-Za-z0-9]{6,16}$/;
 const CLIP_MAX = 1900000;   // what the app sends today (it used to live in a D1 row, max 2 MB)
 const ART_RE = /^https:\/\/[a-z0-9.-]*sndcdn\.com\/[^\s"'<>]{1,300}$/;
 const TAKE_RE = /^[0-9a-z.,]{1,8000}$/;
@@ -54,7 +58,7 @@ const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
 const LENGTHS = [0, 0.25, 0.5, 1, 2];
 const MAX_BEATS_PER_USER = 1000;
 const MAX_BATCH = 200;
-const DAILY_FLIP_RE = /^\/api\/daily\/flips\/([A-Za-z0-9]{8})(\/fire|\/report)?$/;
+const DAILY_FLIP_RE = /^\/api\/daily\/flips\/([A-Za-z0-9]{8})(\/fire|\/report|\/pick)?$/;
 const DAILY_PER_USER = 3;        // flips per person per day
 const DAILY_FIRES_PER_DAY = 200; // fires per voter per day
 const DAILY_HIDE_REPORTS = 3;    // reports that hide a flip
@@ -64,6 +68,9 @@ const DAILY_MAX_TOKENS = 400;
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    // Safety switch: YT_VOICES ("1".."5") caps how many YouTube players a
+    // page may run. "1" plays every key on the one visible player only.
+    ytVoicesCap = /^[1-5]$/.test(String(env.YT_VOICES || "")) ? String(env.YT_VOICES) : "";
     const routed = await routeByHost(request, env, url);
     if (routed) return routed;
     const shareMatch = url.pathname.match(/^\/b\/([A-Za-z0-9]{6,16})\/?$/);
@@ -90,6 +97,7 @@ export default {
      *.workers.dev                 -> APP_HOST (old address)
    Anywhere else (localhost) the page is the full landing + app, as before;
    ?site=app or ?site=landing mirrors the live host behaviour locally. */
+let ytVoicesCap = "";
 function applyAssetRewrite(rewriter, opts) {
   const { mode, appUrl, useBuilt, stripLandingJs } = opts || {};
   const stripLanding = mode === 'app';
@@ -97,6 +105,7 @@ function applyAssetRewrite(rewriter, opts) {
     element(e) {
       if (mode) e.setAttribute('data-site', mode);
       if (appUrl) e.setAttribute('data-app-url', appUrl);
+      if (ytVoicesCap) e.setAttribute('data-yt-voices', ytVoicesCap);
     }
   });
   if (stripLanding) {
@@ -203,6 +212,8 @@ async function route(request, env, url, ctx) {
   const path = url.pathname;
   const method = request.method;
 
+  // The payment provider posts here from its own servers; the signature is the check.
+  if (path === '/api/pro/webhook' && method === 'POST') return proWebhook(request, env);
   if (method !== 'GET' && method !== 'HEAD' && !sameOrigin(request, url)) {
     return json({ error: 'bad_origin' }, 403);
   }
@@ -234,16 +245,125 @@ async function route(request, env, url, ctx) {
   if (m && method === 'DELETE') return deleteBeat(request, env, m[1]);
 
   if (path === '/api/daily' && method === 'GET') return getDaily(request, env);
+  if (path === '/api/wrapped' && method === 'GET') return getWrapped(request, env, url);
+  if (path === '/api/pro/checkout' && method === 'GET') return proCheckout(request, env, url);
   if (path === '/api/daily/flips' && method === 'POST') return createDailyFlip(request, env);
   const flip = path.match(DAILY_FLIP_RE);
   if (flip) {
     const [, flipId, action] = flip;
     if (action === '/fire' && method === 'POST') return fireDailyFlip(request, env, flipId);
     if (action === '/report' && method === 'POST') return reportDailyFlip(request, env, flipId);
+    if (action === '/pick' && method === 'POST') return pickDailyFlip(request, env, flipId);
     if (!action && method === 'DELETE') return deleteDailyFlip(request, env, flipId);
   }
 
   return json({ error: 'not_found' }, 404);
+}
+
+/* ------------------------------------------------------------------ Pro
+   One-time purchase on the provider's hosted checkout. Off until the owner
+   sets PRO_CHECKOUT_URL (a Polar checkout link or a Dodo payment link) and
+   the PRO_WEBHOOK_SECRET secret (the endpoint's whsec_… signing secret).
+   Optional PRO_PRODUCT_ID: only that product grants Pro.
+   Both providers sign webhooks the Standard Webhooks way:
+   HMAC-SHA256(secret, "<webhook-id>.<webhook-timestamp>.<raw body>"). */
+
+const PRO_GRANT = new Set(['order.paid', 'payment.succeeded']);
+const PRO_REVOKE = new Set(['order.refunded', 'refund.succeeded']);
+const WEBHOOK_TOLERANCE_S = 300;
+
+async function proCheckout(request, env, url) {
+  if (!env.PRO_CHECKOUT_URL) return redirect('/?pro=off');
+  const user = await currentUser(request, env);
+  if (!user) return redirect('/?pro=signin');
+  if (user.pro_at) return redirect('/?pro=thanks');
+  let dest;
+  try { dest = new URL(env.PRO_CHECKOUT_URL); } catch { return redirect('/?pro=off'); }
+  if (dest.protocol !== 'https:') return redirect('/?pro=off');
+  // Polar reads customer_email + reference_id; Dodo reads email + metadata_*.
+  // Each ignores the other's names.
+  if (user.email) { dest.searchParams.set('customer_email', user.email); dest.searchParams.set('email', user.email); }
+  dest.searchParams.set('reference_id', user.id);
+  dest.searchParams.set('metadata_samppl_user', user.id);
+  return redirect(dest.toString());
+}
+
+function b64ToBytes(s) {
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function sameBytes(a, b) {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i];
+  return d === 0;
+}
+
+// Standard Webhooks verification; exported for tests.
+export async function verifyWebhook(secret, headers, body, nowS) {
+  const id = headers.get('webhook-id');
+  const ts = headers.get('webhook-timestamp');
+  const sigs = headers.get('webhook-signature');
+  if (!id || !ts || !sigs || !/^\d{1,12}$/.test(ts)) return false;
+  if (Math.abs((nowS || Math.floor(Date.now() / 1000)) - Number(ts)) > WEBHOOK_TOLERANCE_S) return false;
+  let keyBytes;
+  try {
+    keyBytes = b64ToBytes(String(secret).replace(/^whsec_/, ''));
+  } catch { return false; }
+  const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(id + '.' + ts + '.' + body)));
+  for (const part of sigs.split(' ')) {
+    const [ver, val] = part.split(',');
+    if (ver !== 'v1' || !val) continue;
+    let given;
+    try { given = b64ToBytes(val); } catch { continue; }
+    if (sameBytes(given, mac)) return true;
+  }
+  return false;
+}
+
+function proProductMatches(env, data) {
+  const pid = env.PRO_PRODUCT_ID;
+  if (!pid) return true;
+  if (data.product_id === pid || (data.product && data.product.id === pid)) return true;
+  const lists = [data.product_cart, data.items, data.products].filter(Array.isArray);
+  return lists.some((l) => l.some((p) => p && (p.product_id === pid || p.id === pid || (p.product && p.product.id === pid))));
+}
+
+async function proWebhook(request, env) {
+  if (!env.PRO_WEBHOOK_SECRET) return json({ error: 'not_found' }, 404);
+  if (Number(request.headers.get('Content-Length') || 0) > 256 * 1024) return json({ error: 'too_large' }, 413);
+  const body = await request.text();
+  if (!(await verifyWebhook(env.PRO_WEBHOOK_SECRET, request.headers, body))) return json({ error: 'bad_signature' }, 401);
+  let evt;
+  try { evt = JSON.parse(body); } catch { return json({ error: 'bad_json' }, 400); }
+  const type = String((evt && evt.type) || '');
+  const data = (evt && evt.data) || {};
+  const ref = String(data.payment_id || data.id || '').slice(0, 80) || null;
+
+  if (PRO_REVOKE.has(type)) {
+    if (!ref) return json({ ok: true, matched: false });
+    const r = await env.DB.prepare('UPDATE users SET pro_at = NULL WHERE pro_ref = ?1').bind(ref).run();
+    return json({ ok: true, matched: !!(r.meta && r.meta.changes) });
+  }
+  if (!PRO_GRANT.has(type)) return json({ ok: true, ignored: type });
+  if (!proProductMatches(env, data)) return json({ ok: true, ignored: 'product' });
+
+  const md = data.metadata || {};
+  const customer = data.customer || {};
+  const uid = String(md.samppl_user || md.reference_id || md.referenceId || customer.external_id || '').slice(0, 40);
+  const email = String(customer.email || data.customer_email || data.email || '').slice(0, 254);
+  let user = null;
+  if (uid) user = await env.DB.prepare('SELECT id FROM users WHERE id = ?1').bind(uid).first();
+  if (!user && email) user = await env.DB.prepare('SELECT id FROM users WHERE email = ?1').bind(email).first();
+  // 200 even with no match, so the provider doesn't retry forever; the
+  // owner can find the order in the provider's dashboard.
+  if (!user) return json({ ok: true, matched: false });
+  await env.DB.prepare('UPDATE users SET pro_at = COALESCE(pro_at, ?1), pro_ref = ?2 WHERE id = ?3').bind(Date.now(), ref, user.id).run();
+  return json({ ok: true, matched: true });
 }
 
 /* ------------------------------------------------------------------ helpers */
@@ -318,6 +438,7 @@ function providers(env) {
   return {
     google: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
     email: !!(env.RESEND_API_KEY && env.EMAIL_FROM) || dev,
+    pro: !!env.PRO_CHECKOUT_URL,
     dev
   };
 }
@@ -356,6 +477,7 @@ function publicUser(user) {
     id: user.id,
     username: user.username || null,
     email: user.email || null,
+    pro: !!user.pro_at,
     suggested: user.username ? null : suggestUsername(user)
   };
 }
@@ -635,7 +757,55 @@ function cleanDrums(raw) {
   if (!raw || typeof raw !== 'object' || !DRUM_KITS.includes(raw.p)) return null;
   if (!Number.isFinite(raw.bpm) || raw.bpm < 40 || raw.bpm > 240) return null;
   if (!Number.isInteger(raw.ph) || raw.ph < 0 || raw.ph > 15) return null;
-  return { p: raw.p, bpm: Math.round(raw.bpm * 10) / 10, ph: raw.ph };
+  const out = { p: raw.p, bpm: Math.round(raw.bpm * 10) / 10, ph: raw.ph };
+  if (SWING_STEPS.includes(raw.sw) && raw.sw !== 50) out.sw = raw.sw;
+  return out;
+}
+const SWING_STEPS = [50, 54, 58, 62, 66, 70, 75];
+
+// A looped samppl's build (lanes' patterns, sections, the song), as app.js
+// writes it: lp loop ms, pe pattern per hit, pk pattern per lane, lm muted
+// lanes, dm drums muted, sc sections, sg song. Anything malformed is dropped.
+const SC_RE = /^[0-3-]{5}[0blth](\.[0-3-]{5}[0blth]){0,7}$/;
+const SG_RE = /^[1-8]:\d{1,2}!?(,[1-8]:\d{1,2}!?){0,23}$/;
+function cleanBuild(raw, hits) {
+  const out = {};
+  const lp = Number(raw.lp);
+  if (!Number.isInteger(lp) || lp < 250 || lp > 60000) return out;
+  out.lp = lp;
+  if (typeof raw.pe === 'string' && raw.pe.length === hits && /^[0-3]+$/.test(raw.pe)) out.pe = raw.pe;
+  if (typeof raw.pk === 'string' && /^[0-3]{5}$/.test(raw.pk)) out.pk = raw.pk;
+  if (typeof raw.lm === 'string' && /^[1-9]{1,9}$/.test(raw.lm)) out.lm = raw.lm;
+  if (raw.dm === 1) out.dm = 1;
+  if (typeof raw.sc === 'string' && SC_RE.test(raw.sc)) {
+    out.sc = raw.sc;
+    const n = raw.sc.split('.').length;
+    if (typeof raw.sg === 'string' && SG_RE.test(raw.sg) &&
+        raw.sg.split(',').every(p => Number(p.split(':')[0]) <= n)) out.sg = raw.sg;
+  }
+  return out;
+}
+
+// Per-key Tape / Reverse / Trim on own sounds: 36 comma-separated items,
+// each "<semitones>?r?p?(e<centiseconds base36>)?(x<stretch % base36>)?"
+// (r = reversed, p = rings over other hits, x = time-stretch). Anything off drops it.
+const KF_ITEM_RE = /^(?:-?\d{1,2})?r?p?(?:e[0-9a-z]{1,3})?(?:x[0-9a-z]{1,3})?$/;
+function cleanKeyFx(raw) {
+  if (typeof raw !== 'string' || raw.length > 600) return null;
+  const parts = raw.split(',');
+  if (parts.length !== 36 || !parts.every(p => KF_ITEM_RE.test(p))) return null;
+  if (!parts.some(p => p)) return null;
+  return raw;
+}
+
+// Shape on own sounds: "c<colour -100..100>.e<era or ->.s<space 0..100>".
+const SHAPE_RE = /^c(-?\d{1,3})\.e(sp|mpc|sk|vinyl|-)\.s(\d{1,3})$/;
+function cleanShape(raw) {
+  const m = SHAPE_RE.exec(typeof raw === 'string' ? raw : '');
+  if (!m) return null;
+  const c = Number(m[1]), s = Number(m[3]);
+  if (c < -100 || c > 100 || s > 100 || (!c && m[2] === '-' && !s)) return null;
+  return raw;
 }
 
 function cleanShare(raw) {
@@ -662,8 +832,16 @@ function cleanShare(raw) {
     if (dr) out.dr = dr;
     const le = typeof raw.le === 'string' ? raw.le : '';
     if (LAYER_RE.test(le) && le.length <= 4000 && le.length === out.k.split(',').length) out.le = le;
+    Object.assign(out, cleanBuild(raw, out.k.split(',').length));
   }
   if (raw.x === 1 && id.startsWith('au:')) out.x = 1;
+  // Remix lineage (rf: the share this one was made from) and the "no remixes" ask (nr).
+  if (out.k && typeof raw.rf === 'string' && SHARE_ID_RE.test(raw.rf)) out.rf = raw.rf;
+  if (out.k && raw.nr === 1) out.nr = 1;
+  const kf = cleanKeyFx(raw.kf);
+  if (kf) out.kf = kf;
+  const fx = cleanShape(raw.fx);
+  if (fx) out.fx = fx;
   if (raw.xs !== undefined || raw.ps !== undefined) {
     const ext = cleanExtras(raw);
     if (ext) { out.xs = ext.xs; out.ps = ext.ps; }   // invalid extras are dropped, the share still saves
@@ -675,9 +853,18 @@ async function createShare(request, env, url) {
   const body = await readJson(request);
   const data = cleanShare(body && body.data);
   if (!data) return json({ error: 'invalid' }, 400);
-  const payload = JSON.stringify(data);
-  if (payload.length > 12000) return json({ error: 'too_large' }, 413);
+  if (JSON.stringify(data).length > 12000) return json({ error: 'too_large' }, 413);
   const user = await currentUser(request, env);
+  // A remix links to its parent only if the parent exists and allows remixes;
+  // g counts the chain (the first samppl is 1).
+  if (data.rf) {
+    const parent = await env.DB.prepare('SELECT payload FROM shares WHERE id = ?1').bind(data.rf).first();
+    let p = null;
+    try { p = parent ? JSON.parse(parent.payload) : null; } catch { p = null; }
+    if (!p || p.nr === 1 || !p.k) delete data.rf;
+    else data.g = Math.min(999, (Number(p.g) || 1) + 1);
+  }
+  const payload = JSON.stringify(data);
   // Same content from the same person -> same short link.
   const id = (await sha256(payload + '|' + (user ? user.id : ''))).replace(/[-_]/g, '').slice(0, 8);
   const existing = await env.DB.prepare('SELECT id FROM shares WHERE id = ?1').bind(id).first();
@@ -707,6 +894,22 @@ async function flipCount(env, songId) {
   }
 }
 
+// Who this samppl remixes, and how many remixes it has.
+async function lineage(env, id, data) {
+  const out = { parent: null, remixes: 0, gen: Number(data.g) || 1 };
+  try {
+    if (data.rf) {
+      const row = await env.DB.prepare(
+        'SELECT u.username FROM shares s LEFT JOIN users u ON u.id = s.user_id WHERE s.id = ?1'
+      ).bind(data.rf).first();
+      if (row) out.parent = { id: data.rf, by: row.username || null };
+    }
+    const n = await env.DB.prepare(`SELECT COUNT(*) AS n FROM shares WHERE json_extract(payload, '$.rf') = ?1`).bind(id).first();
+    out.remixes = n ? Number(n.n) || 0 : 0;
+  } catch { /* lineage is extra: the share still loads */ }
+  return out;
+}
+
 async function readShare(env, id) {
   const row = await env.DB.prepare(
     'SELECT s.payload, u.username FROM shares s LEFT JOIN users u ON u.id = s.user_id WHERE s.id = ?1'
@@ -714,7 +917,8 @@ async function readShare(env, id) {
   if (!row) return json({ error: 'not_found' }, 404);
   const data = JSON.parse(row.payload);
   const flips = await flipCount(env, data.id);
-  return json({ data, by: row.username || null, flips });
+  const lin = await lineage(env, id, data);
+  return json({ data, by: row.username || null, flips, sid: id, parent: lin.parent, remixes: lin.remixes, gen: lin.gen });
 }
 
 function escapeHtml(text) {
@@ -769,7 +973,8 @@ async function sharePage(request, env, url, id, ctx) {
   const image = data.id.startsWith('au:') ? url.origin + '/og.png'
     : data.id.startsWith('sc:') ? (data.a || '') : 'https://i.ytimg.com/vi/' + data.id + '/hqdefault.jpg';
   const pageUrl = url.origin + '/b/' + id;
-  const boot = JSON.stringify({ data, by: row.username || null, flips })
+  const lin = await lineage(env, id, data);
+  const boot = JSON.stringify({ data, by: row.username || null, flips, sid: id, parent: lin.parent, remixes: lin.remixes, gen: lin.gen })
     .replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
   const meta = [
     '<meta name="robots" content="noindex, follow">',
@@ -840,10 +1045,10 @@ async function getDaily(request, env) {
   const user = await currentUser(request, env);
   const voter = await dailyVoter(request, user);
   const { results } = await env.DB.prepare(
-    `SELECT f.id, f.payload, f.fires, f.created_at, f.user_id, u.username
+    `SELECT f.id, f.payload, f.fires, f.pick, f.created_at, f.user_id, u.username
      FROM daily_flips f JOIN users u ON u.id = f.user_id
      WHERE f.day = ?1 AND f.hidden = 0
-     ORDER BY f.fires DESC, f.created_at DESC LIMIT 60`
+     ORDER BY f.pick DESC, f.fires DESC, f.created_at DESC LIMIT 60`
   ).bind(day).all();
   const { results: fires } = await env.DB.prepare(
     'SELECT flip_id FROM daily_fires WHERE voter = ?1 AND day = ?2'
@@ -856,9 +1061,10 @@ async function getDaily(request, env) {
     fires: r.fires,
     data: JSON.parse(r.payload),
     mine: !!user && user.id === r.user_id,
-    fired: fired.has(r.id)
+    fired: fired.has(r.id),
+    pick: r.pick ? 1 : 0
   }));
-  return json({ day, num: dailyNumber(day), track: { id: track.id, title: track.title, bpm: track.bpm, n: track.n, p: track.p }, flips });
+  return json({ day, num: dailyNumber(day), track: { id: track.id, title: track.title, bpm: track.bpm, n: track.n, p: track.p }, theme: themeFor(day), admin: isAdmin(env, user), flips });
 }
 
 async function createDailyFlip(request, env) {
@@ -868,7 +1074,7 @@ async function createDailyFlip(request, env) {
   const d = body && body.data;
   if (!d || typeof d !== 'object') return json({ error: 'invalid' }, 400);
   const track = trackFor(dayKey(Date.now()));
-  const data = cleanShare({ v: 2, id: track.id, t: track.title, n: d.n, l: d.l, p: d.p, k: d.k, le: d.le, dr: d.dr });
+  const data = cleanShare({ v: 2, id: track.id, t: track.title, n: d.n, l: d.l, p: d.p, k: d.k, le: d.le, dr: d.dr, kf: d.kf, fx: d.fx });
   if (!data || !data.k) return json({ error: 'invalid' }, 400);
   const play = dailyPlayMs(data.k);
   if (play.ms > DAILY_MAX_MS || play.count > DAILY_MAX_TOKENS) return json({ error: 'too_long' }, 400);
@@ -877,6 +1083,8 @@ async function createDailyFlip(request, env) {
   const payload = { k: data.k };
   if (data.le) payload.le = data.le;
   if (data.dr) payload.dr = data.dr;
+  if (data.kf) payload.kf = data.kf;
+  if (data.fx) payload.fx = data.fx;
   Object.assign(payload, { p: data.p, n: data.n, l: data.l });
   const payloadJson = JSON.stringify(payload);
   const day = dayKey(Date.now());
@@ -922,6 +1130,61 @@ async function fireDailyFlip(request, env, id) {
   }
   const row = await env.DB.prepare('SELECT fires FROM daily_flips WHERE id = ?1').bind(id).first();
   return json({ fires: row ? row.fires : 0, fired: true });
+}
+
+// Admins: usernames in the ADMIN_USERS var (comma-separated), set in wrangler config.
+function isAdmin(env, user) {
+  if (!user || !user.username) return false;
+  const list = String(env.ADMIN_USERS || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
+  return list.includes(String(user.username).toLowerCase());
+}
+
+async function pickDailyFlip(request, env, id) {
+  const user = await currentUser(request, env);
+  if (!isAdmin(env, user)) return json({ error: 'forbidden' }, 403);
+  const row = await findDailyFlip(env, id, true);
+  if (!row) return json({ error: 'not_found' }, 404);
+  const body = await readJson(request);
+  const pick = body && body.pick === false ? 0 : 1;
+  await env.DB.prepare('UPDATE daily_flips SET pick = ?2 WHERE id = ?1').bind(id, pick).run();
+  return json({ ok: true, pick });
+}
+
+/* ------------------------------------------------------------------ samppl Wrapped
+   A year of your samppl, from what is stored: beats you saved, Daily posts and
+   the fires they got, links you shared and the remixes made from them. */
+async function getWrapped(request, env, url) {
+  const user = await currentUser(request, env);
+  if (!user) return json({ error: 'signin' }, 401);
+  const nowY = new Date().getUTCFullYear();
+  const y = clampInt(url.searchParams.get('y') || nowY, 2024, nowY);
+  const from = Date.UTC(y, 0, 1), to = Date.UTC(y + 1, 0, 1);
+  const one = (sql, ...args) => env.DB.prepare(sql).bind(...args).first();
+  const [beats, top, month, sounds, dflips, best, shares, remixes] = await Promise.all([
+    one(`SELECT COUNT(*) AS n, COALESCE(SUM(hits), 0) AS hits, COALESCE(SUM(ms), 0) AS ms FROM beats WHERE user_id = ?1 AND kind = 'beat' AND created_at >= ?2 AND created_at < ?3`, user.id, from, to),
+    one(`SELECT video_id, MAX(title) AS title, COUNT(*) AS n FROM beats WHERE user_id = ?1 AND kind = 'beat' AND created_at >= ?2 AND created_at < ?3 GROUP BY video_id ORDER BY n DESC LIMIT 1`, user.id, from, to),
+    one(`SELECT CAST(strftime('%m', created_at / 1000, 'unixepoch') AS INTEGER) AS m, COUNT(*) AS n FROM beats WHERE user_id = ?1 AND created_at >= ?2 AND created_at < ?3 GROUP BY m ORDER BY n DESC LIMIT 1`, user.id, from, to),
+    one(`SELECT COUNT(DISTINCT video_id) AS n FROM beats WHERE user_id = ?1 AND created_at >= ?2 AND created_at < ?3`, user.id, from, to),
+    one(`SELECT COUNT(*) AS n, COALESCE(SUM(fires), 0) AS fires, COALESCE(SUM(pick), 0) AS picks FROM daily_flips WHERE user_id = ?1 AND created_at >= ?2 AND created_at < ?3`, user.id, from, to),
+    one(`SELECT day, fires FROM daily_flips WHERE user_id = ?1 AND created_at >= ?2 AND created_at < ?3 ORDER BY fires DESC, created_at LIMIT 1`, user.id, from, to),
+    one(`SELECT COUNT(*) AS n FROM shares WHERE user_id = ?1 AND created_at >= ?2 AND created_at < ?3`, user.id, from, to),
+    one(`SELECT COUNT(*) AS n FROM shares c JOIN shares p ON p.id = json_extract(c.payload, '$.rf')
+         WHERE p.user_id = ?1 AND c.created_at >= ?2 AND c.created_at < ?3 AND (c.user_id IS NULL OR c.user_id != ?1)`, user.id, from, to)
+  ]);
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  return json({
+    year: y,
+    by: user.username || null,
+    samppls: beats ? beats.n : 0,
+    hits: beats ? beats.hits : 0,
+    minutes: beats ? Math.round(beats.ms / 60000) : 0,
+    sounds: sounds ? sounds.n : 0,
+    top: top && top.n ? { id: top.video_id, title: cleanSongTitle(top.title || '') || null, n: top.n } : null,
+    month: month && month.n ? MONTHS[(month.m || 1) - 1] : null,
+    daily: { posts: dflips ? dflips.n : 0, fires: dflips ? dflips.fires : 0, picks: dflips ? dflips.picks : 0, best: best && best.fires ? { day: best.day, fires: best.fires } : null },
+    shares: shares ? shares.n : 0,
+    remixes: remixes ? remixes.n : 0
+  });
 }
 
 async function reportDailyFlip(request, env, id) {
@@ -1076,8 +1339,45 @@ function cleanBeat(b) {
     hits: clampInt(b.hits, 0, 100000),
     at: clampInt(b.at, 0, now + DAY) || now,
     art: ART_RE.test(String(b.art || '')) ? String(b.art) : null,
-    kind
+    kind,
+    extra: kind === 'beat' ? cleanBeatExtra(b, take.split(',').length) : null
   };
+}
+
+// A saved samppl's build (st) and per-key effects (kf), checked the same way
+// share links are. Returns a JSON string, or null when there's nothing valid.
+function cleanBeatExtra(b, hits) {
+  const out = {};
+  const st = b.st;
+  if (st && typeof st === 'object') {
+    const s = cleanBuild(st, hits);
+    if (s.lp) {
+      if (typeof st.le === 'string' && st.le.length === hits && LAYER_RE.test(st.le)) s.le = st.le;
+      const d = st.dr;
+      if (d && typeof d === 'object' && DRUM_KITS.includes(d.p) && Number.isFinite(d.bpm) && d.bpm >= 40 && d.bpm <= 240) {
+        s.dr = { p: d.p, bpm: Math.round(d.bpm * 100) / 100, ph: Number.isFinite(d.ph) ? Math.min(15.999, Math.max(0, Math.round(d.ph * 1000) / 1000)) : 0 };
+        if (SWING_STEPS.includes(d.sw) && d.sw !== 50) s.dr.sw = d.sw;
+      }
+      out.st = s;
+    }
+  }
+  const kf = cleanKeyFx(b.kf);
+  if (kf) out.kf = kf;
+  const fx = cleanShape(b.fx);
+  if (fx) out.fx = fx;
+  return Object.keys(out).length ? JSON.stringify(out) : null;
+}
+
+function parseExtra(raw) {
+  if (!raw) return {};
+  try {
+    const x = JSON.parse(raw);
+    const out = {};
+    if (x && x.st && typeof x.st === 'object') out.st = x.st;
+    if (x && typeof x.kf === 'string') out.kf = x.kf;
+    if (x && typeof x.fx === 'string') out.fx = x.fx;
+    return out;
+  } catch { return {}; }
 }
 
 function rowToBeat(r) {
@@ -1086,7 +1386,8 @@ function rowToBeat(r) {
   return {
     id: r.id, name: r.name, videoId: r.video_id, title: r.title || '', layout: r.layout,
     length: r.length, times, take: r.take, ms: r.ms, hits: r.hits, at: r.created_at, art: r.art || '',
-    kind: r.kind === 'keys' ? 'keys' : 'beat'
+    kind: r.kind === 'keys' ? 'keys' : 'beat',
+    ...parseExtra(r.extra)
   };
 }
 
@@ -1131,14 +1432,14 @@ async function saveBeats(request, env) {
   if (!beats.length) return json({ saved: [], rejected, full: true });
   const now = Date.now();
   // The WHERE on the update keeps one person from overwriting another's beat.
-  const sql = `INSERT INTO beats (id, user_id, name, video_id, title, layout, length, times, take, ms, hits, created_at, updated_at, art, kind)
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+  const sql = `INSERT INTO beats (id, user_id, name, video_id, title, layout, length, times, take, ms, hits, created_at, updated_at, art, kind, extra)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
     ON CONFLICT (id) DO UPDATE SET name = excluded.name, title = excluded.title, layout = excluded.layout,
       length = excluded.length, times = excluded.times, take = excluded.take, ms = excluded.ms,
-      hits = excluded.hits, updated_at = excluded.updated_at, art = excluded.art
+      hits = excluded.hits, updated_at = excluded.updated_at, art = excluded.art, extra = excluded.extra
     WHERE beats.user_id = excluded.user_id`;
   const results = await env.DB.batch(beats.map(b => env.DB.prepare(sql).bind(
-    b.id, user.id, b.name, b.videoId, b.title, b.layout, b.length, JSON.stringify(b.times), b.take, b.ms, b.hits, b.at, now, b.art, b.kind
+    b.id, user.id, b.name, b.videoId, b.title, b.layout, b.length, JSON.stringify(b.times), b.take, b.ms, b.hits, b.at, now, b.art, b.kind, b.extra
   )));
   const saved = [];
   results.forEach((r, i) => {

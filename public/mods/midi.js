@@ -107,8 +107,13 @@ export function takeToMidi(take, opts = {}) {
 
   // Conductor track: name, tempo, time signature 4/4, end of track.
   const us = Math.min(0xffffff, Math.max(1, Math.round(60000000 / bpm)));
+  // opts.cues: lines of text (a cue sheet: which moment of which song each
+  // key plays) as MIDI text events, so the file says where its notes came from.
+  const utf8 = (s) => Array.from(new TextEncoder().encode(String(s).slice(0, 240)));
+  const cues = (Array.isArray(opts.cues) ? opts.cues : []).slice(0, 48).flatMap((c) => metaEv(0x01, utf8(c)));
   const conductor = trk([
     ...metaEv(0x03, ascii('samppl')),
+    ...cues,
     ...metaEv(0x51, [(us >> 16) & 0xff, (us >> 8) & 0xff, us & 0xff]),
     ...metaEv(0x58, [4, 2, 24, 8]),
     0, 0xff, 0x2f, 0x00,

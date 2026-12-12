@@ -157,11 +157,14 @@ export function createDrums(ctx, out) {
       bus.gain.setTargetAtTime(g, ctx.currentTime, 0.02);
     },
     /* step 0..15 of the bar, starting at `time`; sixteenth = seconds per step. */
-    schedule: function (id, step, time, sixteenth) {
+    // swing: share of a 1/16 step that every second step lands late; leave it
+    // out to use the pattern's own feel.
+    schedule: function (id, step, time, sixteenth, swing) {
       let p = BY_ID[id];
       if (!p) return;
       if (toneFor !== id) { toneFor = id; filter.frequency.setTargetAtTime(p.tone, ctx.currentTime, 0.05); }
-      let t = time + (step % 2 === 1 ? p.swing * sixteenth : 0);
+      let sw = typeof swing === 'number' && isFinite(swing) ? swing : p.swing;
+      let t = time + (step % 2 === 1 ? sw * sixteenth : 0);
       Object.keys(p.hits).forEach(function (name) {
         let v = p.hits[name][step];
         if (v > 0) VOICES[name](ctx, bus, t, v);

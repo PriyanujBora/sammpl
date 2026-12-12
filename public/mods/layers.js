@@ -20,6 +20,7 @@
 //   selection(n)      -> how many hits are selected now
 //   preview(e)        -> play this hit once (a plain click on it)
 //   undo()            -> Ctrl/Cmd+Z inside the roll
+//   visible(e)        -> optional: false hides a hit (another pattern of its lane)
 // }
 
 const MIN_D = 30;
@@ -58,6 +59,8 @@ export function createRoll(root, host) {
   let drag = null;
 
   function take() { const t = host.take(); return t && t.events ? t : null; }
+  // The hits on show: a lane plays one pattern at a time, the roll shows that one.
+  function shown(tk) { return tk ? (host.visible ? tk.events.filter(host.visible) : tk.events) : []; }
   function span() { return Math.max(1, host.span()); }
   function gridW() { return grid.clientWidth || 1; }
   function msPerPx() { return span() / gridW(); }
@@ -69,7 +72,7 @@ export function createRoll(root, host) {
 
   function render() {
     const tk = take();
-    const evs = tk ? tk.events : [];
+    const evs = shown(tk);
     // Forget selected hits that no longer exist.
     selected.forEach(function (e) { if (evs.indexOf(e) === -1) selected.delete(e); });
     const used = new Set(evs.map(function (e) { return e.i; }));
@@ -149,7 +152,7 @@ export function createRoll(root, host) {
   function selectLayer(layer) {
     const tk = take();
     if (!tk) return;
-    selectOnly(tk.events.filter(function (e) { return host.layerOf(e) === layer; }));
+    selectOnly(shown(tk).filter(function (e) { return host.layerOf(e) === layer; }));
   }
 
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
@@ -222,7 +225,7 @@ export function createRoll(root, host) {
       box.style.left = L + 'px'; box.style.top = T + 'px';
       box.style.width = (R - L) + 'px'; box.style.height = (B - T) + 'px';
       const pick = new Set(drag.keep);
-      tk.events.forEach(function (e) {
+      shown(tk).forEach(function (e) {
         const x = e.t / total * rect.width;
         const w = Math.max(4, (e.d || MIN_D) / total * rect.width);
         const y = rows.indexOf(e.i) * ROW;
@@ -284,7 +287,7 @@ export function createRoll(root, host) {
     if (mod && (k === 'a' || k === 'A')) {
       ev.preventDefault(); ev.stopPropagation();
       const tk = take();
-      selectOnly(tk ? tk.events : []);
+      selectOnly(shown(tk));
       return;
     }
     if (mod && (k === 'z' || k === 'Z')) { ev.preventDefault(); ev.stopPropagation(); host.undo(); }

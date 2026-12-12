@@ -264,6 +264,24 @@ export function createStage(canvas, host) {
     ctx.shadowColor = 'rgba(0,0,0,0)';
     ctx.globalAlpha = 1;
 
+    // Before / after badge.
+    const cap = host.caption ? String(host.caption() || '') : '';
+    if (cap) {
+      ctx.font = '800 54px Inter, system-ui, sans-serif';
+      const hasLS2 = 'letterSpacing' in ctx;
+      if (hasLS2) ctx.letterSpacing = '6px';
+      const cw = ctx.measureText(cap).width + 80;
+      const cy = L.pads.length ? Math.max(TITLE_TOP + 120, L.pads[0].y - 140) : TITLE_TOP + 120;
+      ctx.fillStyle = cap === 'AFTER' ? '#8BEA3A' : '#FFD23F';
+      rrPath(ctx, (W - cw) / 2, cy, cw, 96, 48);
+      ctx.fill();
+      ctx.fillStyle = '#1B0F45';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(cap, W / 2 + (hasLS2 ? 3 : 0), cy + 50);
+      if (hasLS2) ctx.letterSpacing = '0px';
+    }
+
     // Progress bar.
     const prog = host.progress();
     if (prog != null && !isNaN(prog)) {

@@ -26,6 +26,10 @@ const CSS = `
 .dly-head-text{flex:1;min-width:0;}
 .dly-eyebrow{margin:0 0 4px;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--pop-pink,#FF5FA8);}
 .dly-title{margin:0;font-family:var(--font-display,var(--font-ui,system-ui,sans-serif));font-size:22px;line-height:1.2;font-weight:700;color:var(--ink,#F4F2EE);}
+.dly-pick{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:999px;background:var(--pop-pink,#FF5FA8);color:var(--pop-ink,#1B0F45);font-size:11px;font-weight:700;vertical-align:1px;}
+.dly-pick[hidden]{display:none;}
+.dly-theme{margin:8px 0 0;padding:6px 10px;border-radius:10px;background:rgba(255,210,63,.12);color:var(--ink-2,#C9C7C0);font-size:13px;line-height:1.35;}
+.dly-theme b{color:var(--pop-yellow,#FFD23F);font-weight:700;}
 .dly-track{margin:4px 0 0;font-size:14px;color:var(--ink-3,#86847E);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .dly-body{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:18px 20px 22px;}
 .dly-btn{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid transparent;font:inherit;font-weight:700;font-size:15px;cursor:pointer;}
@@ -42,6 +46,8 @@ const CSS = `
 .dly-post-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
 .dly-post-actions:empty{display:none;}
 .dly-post-actions .dly-secondary{width:100%;}
+.dly-grid-wrap{display:flex;flex-direction:column;gap:10px;width:100%;}
+.dly-grid{margin:0;font-size:20px;line-height:1.15;letter-spacing:1px;white-space:pre;text-align:center;}
 .dly-board-head{display:flex;align-items:baseline;gap:8px;margin:0 0 4px;}
 .dly-h3{margin:0;font-size:16px;font-weight:700;color:var(--ink,#F4F2EE);}
 .dly-count{font-size:13px;color:var(--ink-3,#86847E);font-variant-numeric:tabular-nums;}
@@ -251,8 +257,9 @@ export function createDailySheet(host) {
     ui.eyebrow = el('p', { cls: 'dly-eyebrow', text: 'Daily Samppl' });
     ui.title = el('h2', { cls: 'dly-title', attrs: { id: titleId }, text: "Today's sound" });
     ui.track = el('p', { cls: 'dly-track', text: 'Loading…' });
+    ui.theme = el('p', { cls: 'dly-theme', attrs: { hidden: true } });
     const head = el('header', { cls: 'dly-head' }, [
-      el('div', { cls: 'dly-head-text' }, [ui.eyebrow, ui.title, ui.track]),
+      el('div', { cls: 'dly-head-text' }, [ui.eyebrow, ui.title, ui.track, ui.theme]),
       ui.close,
     ]);
 
@@ -309,6 +316,11 @@ export function createDailySheet(host) {
     if (daily) {
       ui.eyebrow.textContent = daily.num != null ? `Daily Samppl #${daily.num}` : 'Daily Samppl';
       ui.track.textContent = trackLine(daily.track);
+      const th = daily.theme;
+      if (th && th.title) {
+        ui.theme.replaceChildren(el('b', { text: 'This week · ' + th.title }), document.createTextNode(th.rule ? ' ' + th.rule : ''));
+        ui.theme.hidden = false;
+      } else ui.theme.hidden = true;
     } else {
       ui.eyebrow.textContent = 'Daily Samppl';
       ui.track.textContent = loadState === 'error' ? "Couldn't load today's sound." : 'Loading…';
@@ -341,6 +353,23 @@ export function createDailySheet(host) {
     });
     btn.addEventListener('click', () => onPost(btn));
     return btn;
+  }
+
+  // After posting: your samppl as coloured squares, to paste in a chat or a post.
+  function gridButton() {
+    let text = '';
+    try { text = typeof h.gridText === 'function' ? h.gridText(daily) : ''; } catch (_) { text = ''; }
+    if (!text) return null;
+    const btn = el('button', { cls: 'dly-btn dly-secondary', attrs: { type: 'button' }, text: 'Copy your grid' });
+    const preview = el('pre', { cls: 'dly-grid', attrs: { 'aria-hidden': 'true' }, text: text.split('\n').slice(1, -2).join('\n') });
+    btn.addEventListener('click', async () => {
+      let ok = false;
+      try { ok = typeof h.copy === 'function' ? !!(await h.copy(text)) : false; } catch (_) { ok = false; }
+      btn.textContent = ok ? 'Copied — paste it anywhere' : "Couldn't copy";
+      setTimeout(() => { btn.textContent = 'Copy your grid'; }, 2400);
+    });
+    const wrap = el('div', { cls: 'dly-grid-wrap' }, [preview, btn]);
+    return wrap;
   }
 
   async function onPost(btn) {
@@ -388,7 +417,11 @@ export function createDailySheet(host) {
         return;
       }
     }
-    if (postDone) return;
+    if (postDone) {
+      const grid = gridButton();
+      if (grid) actions.append(grid);
+      return;
+    }
     if (ps.ok) {
       actions.append(postButton());
       return;
@@ -471,8 +504,9 @@ export function createDailySheet(host) {
     });
     avatar.style.background = colorFor(handle);
 
+    const pickBadge = el('span', { cls: 'dly-pick', text: 'Staff pick', attrs: { hidden: !flip.pick } });
     const meta = el('div', { cls: 'dly-meta' }, [
-      el('div', { cls: 'dly-handle', text: '@' + handle }),
+      el('div', { cls: 'dly-handle' }, [document.createTextNode('@' + handle), pickBadge]),
       el('div', { cls: 'dly-sub', text: subText(flip.data) }),
     ]);
 
@@ -546,7 +580,27 @@ export function createDailySheet(host) {
         },
       },
     });
-    const menu = el('div', { cls: 'dly-menu', attrs: { hidden: true } }, [menuItem]);
+    const menuKids = [menuItem];
+    if (daily && daily.admin && h.pick) {
+      const pickItem = el('button', {
+        cls: 'dly-menu-item',
+        attrs: { type: 'button' },
+        text: flip.pick ? 'Unpick' : 'Staff pick',
+        on: {
+          click: () => {
+            closeMenu();
+            const want = !flip.pick;
+            Promise.resolve().then(() => h.pick(flip.id, want)).then(() => {
+              flip.pick = want ? 1 : 0;
+              pickBadge.hidden = !flip.pick;
+              pickItem.textContent = flip.pick ? 'Unpick' : 'Staff pick';
+            }).catch(() => {});
+          },
+        },
+      });
+      menuKids.push(pickItem);
+    }
+    const menu = el('div', { cls: 'dly-menu', attrs: { hidden: true } }, menuKids);
     const moreBtn = el('button', {
       cls: 'dly-icon-btn dly-more',
       attrs: { type: 'button', 'aria-label': 'More actions', 'aria-haspopup': 'true', 'aria-expanded': 'false' },
