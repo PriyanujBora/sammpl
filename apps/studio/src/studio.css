@@ -77,6 +77,7 @@ body.studio[data-layout] .stage {
   border-radius: 9px; min-height: 31px; padding: 0 10px; background: var(--surface-3); white-space: nowrap;
 }
 .studio button.split-open { color: var(--pop-cyan); gap: 5px; }
+.studio:not([data-source="au"]) .split-open { display: none; }
 .studio .split-open .ico, .studio #hearKey .ico { width: 15px; height: 15px; }
 .studio button:is(.split-open, #hearKey, #resetShape):hover, .studio .track-tools button:hover { background: var(--surface-4); color: var(--ink); }
 .studio button:disabled { opacity: .48; cursor: default; }
@@ -258,6 +259,13 @@ body.studio[data-layout="16"] .pad { height: clamp(48px, calc((var(--fit-h, 360p
   .studio .topbar { padding-block: 10px; }
   .studio .topbar .beats-label, .studio .src-chip-resume span, .studio .topbar #shareLabel { display: none; }
   .studio .topbar-actions .btn { width: auto; padding: 0 10px; }
+  .studio .topbar-actions :is(#dailyBtn, #beatsBtn, #keysBtn, #shareBtn) {
+    min-width: 38px;
+    height: 38px;
+    padding-inline: 6px;
+  }
+  .studio #dailyBtn > .ico { width: 19px; height: 19px; }
+  .studio #dailyDot { top: 2px; right: 2px; }
   .studio .topbar .src-chip { padding-inline: 9px; }
   .studio .sequence .rec-group .btn { padding-inline: 10px; }
   .studio .take-len { display: none; }
@@ -269,7 +277,6 @@ body.studio[data-layout="16"] .pad { height: clamp(48px, calc((var(--fit-h, 360p
   .studio .src-tabs.multiple .src-tab-label { max-width: 120px; }
   .studio .key-knobs label { min-height: 32px; }
   body.studio[data-layout="16"] .board { --p: min(128px, calc((100cqw - 21px) / 4)); }
-  .studio .topbar #keysBtn { min-width: 34px; }
 }
 @media (max-width: 710px) {
   body.studio { --gutter: 10px; --row-gap: 8px; }
@@ -281,6 +288,10 @@ body.studio[data-layout="16"] .pad { height: clamp(48px, calc((var(--fit-h, 360p
   .studio .topbar .src-chip-resume { max-width: 46px; }
   .studio .topbar-actions { gap: 5px; }
   .studio .topbar-actions .btn { padding-inline: 9px; height: 34px; gap: 3px; font-size: 12px; }
+  .studio .topbar-actions :is(#dailyBtn, #beatsBtn, #keysBtn, #shareBtn) {
+    min-width: 34px;
+    height: 34px;
+  }
   .studio .topbar-actions .btn .ico { display: block; width: 15px; height: 15px; }
   .studio .transport { flex-direction: column; align-items: stretch; gap: 7px; }
   .studio .sequence .clock-tools { justify-content: center; }
@@ -335,7 +346,6 @@ body.studio[data-layout="16"] .pad { height: clamp(48px, calc((var(--fit-h, 360p
   .studio .ly-roll { --header: 116px; }
   .studio .track-tools { gap: 3px; }
   .studio .track-tools button { font-size: 11px; padding: 0 6px; }
-  .studio .topbar #shareBtn { min-width: 32px; }
 }
 
 .studio .toast {
@@ -378,7 +388,6 @@ body.studio[data-layout="16"] .pad.has-src .pad-fx { right: 24px; }
   .studio .track-tools #drawNote { flex: .82; }
   .studio .track-tools #stems { flex: 1.2; }
   html body.studio .topbar #beatsBtn .ico { display: inline-block; }
-  html body.studio .topbar #beatsBtn { min-width: 34px; }
   .studio #emptyTrack { display: block; padding-top: 10px; }
   .studio #emptyTrack b { display: block; padding-block: 6px; }
   .studio #firstSteps { gap: 2px; }

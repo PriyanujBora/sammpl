@@ -404,6 +404,9 @@ export function startRuntime() {
     if (kind !== 'au') setStarterMode(false);
     if (kind !== 'yt') setVideoHint('');
     document.body.setAttribute('data-source', kind);
+    if (kind !== 'au' && dom.splitDialog?.open) dom.splitDialog.close();
+    renderShape();
+    if (dom.shareMenu && !dom.shareMenu.hidden) toggleShareMenu(false);
     dockMap(kind === 'au');
     slots.forEach(function (s, i) {
       let p = pools[kind][i] || null;
@@ -2356,6 +2359,14 @@ export function startRuntime() {
   const ERA_NAMES = { '': 'Clean', sp: 'SP-1200', mpc: 'MPC60', sk: 'SK-1', vinyl: 'Vinyl' };
   function renderShape() {
     if (!dom.shapePill) return;
+    // Embedded players bypass the effects chain. Added sounds still use it.
+    let addedOnly = activeKind !== 'au';
+    dom.shapeWrap.hidden = addedOnly && !extras.length;
+    if (dom.shapeWrap.hidden) {
+      if (shape.popOpen) closeShapePop();
+      return;
+    }
+    dom.shapeOpen.dataset.tip = addedOnly ? 'Shape added sounds only' : 'Shape your sound · Colour, Era, Space';
     let fx = state.fx || { c: 0, e: '', s: 0 };
     let on = !shapeFlat(fx);
     dom.shapePill.classList.toggle('is-on', on);
@@ -2369,13 +2380,13 @@ export function startRuntime() {
     if (dom.shapeEras) Array.prototype.forEach.call(dom.shapeEras.querySelectorAll('[data-era]'), function (b) {
       b.setAttribute('aria-checked', b.dataset.era === fx.e ? 'true' : 'false');
     });
-    if (dom.shapeNote) dom.shapeNote.textContent = activeKind === 'au' || extras.length
-      ? 'On your own sounds · saved with the samppl'
-      : 'Works on your own sounds (Record, Upload, the starter kit). Songs play exactly as YouTube and SoundCloud send them.';
+    if (dom.shapeNote) dom.shapeNote.textContent = addedOnly
+      ? 'Only affects your added sounds. The song stays unchanged.'
+      : 'On your own sounds · saved with the samppl';
     if (dom.shapeReset) dom.shapeReset.hidden = !on;
   }
   function openShapePop() {
-    if (!dom.shapePop) return;
+    if (!dom.shapePop || dom.shapeWrap.hidden) return;
     if (metro.popOpen) closeMetroPop();
     if (groove.popOpen) closeDrumPop();
     shape.popOpen = true;
@@ -3205,6 +3216,7 @@ export function startRuntime() {
 
   // One chip per sound on the keys. The chip of the selected key's sound is active.
   function renderSrcTabs() {
+    renderShape();
     let box = dom.srcTabs;
     if (!box) return;
     let show = activeKind !== 'none' && state.duration > 0;
@@ -5491,9 +5503,6 @@ export function startRuntime() {
     dom.shareMenu.hidden = !on;
     dom.shareBtn.setAttribute('aria-expanded', String(on));
     if (on) {
-      dom.shareVideoSub.textContent = activeKind === 'au'
-        ? '9:16 for TikTok, Reels and Stories'
-        : 'A 9:16 stage of your keys · video files are for your own sounds';
       renderExportItems();
       let hits = hasTakeHits();
       dom.shareMidiItem.hidden = !hits;
@@ -5501,10 +5510,10 @@ export function startRuntime() {
         dom.shareRemixItem.hidden = !hits;
         let ok = remixAllowed();
         dom.shareRemixItem.setAttribute('aria-checked', ok ? 'true' : 'false');
-        dom.shareRemixSub.textContent = ok ? 'Your link invites them to play over it' : 'They can play it, not remix it';
+        dom.shareRemixSub.textContent = remixHint(ok);
       }
       let linkSub = dom.shareLinkItem.querySelector('small');
-      if (linkSub) linkSub.textContent = hits ? 'They hear it, then add their own layer' : 'They get your keys to play';
+      if (linkSub) linkSub.textContent = hits ? 'They can hear your beat and play your keys' : 'They get your keys to play';
       let first = dom.shareMenu.querySelector('.share-item');
       if (first) first.focus({ preventScroll: true });
     }
@@ -5885,6 +5894,7 @@ export function startRuntime() {
 
   function renderExportItems() {
     let own = exportable();
+    if (dom.shareVideoItem) dom.shareVideoItem.hidden = !own;
     if (dom.shareKitItem) dom.shareKitItem.hidden = !own;
     if (dom.shareKeyItem) dom.shareKeyItem.hidden = !own;
     if (dom.shareKeySub) dom.shareKeySub.textContent = 'Key ' + keyLabel(state.selected) + ' as a 48 kHz / 24-bit WAV';
@@ -6294,6 +6304,11 @@ export function startRuntime() {
     dom.dailyDot.hidden = seen === r.data.day;
   }
 
+  function remixHint(ok) {
+    if (!ok) return 'They can play it, not remix it';
+    return activeKind === 'au' ? 'Your link invites them to play over it' : 'They can record a new beat with your keys';
+  }
+
   function bindShareAndStory() {
     if (dom.dailyBtn) {
       dom.dailyBtn.addEventListener('click', openDaily);
@@ -6305,7 +6320,7 @@ export function startRuntime() {
       let ok = !remixAllowed();
       try { if (ok) localStorage.removeItem(NOREMIX_KEY); else localStorage.setItem(NOREMIX_KEY, '1'); } catch (err) { /* ignore */ }
       dom.shareRemixItem.setAttribute('aria-checked', ok ? 'true' : 'false');
-      dom.shareRemixSub.textContent = ok ? 'Your link invites them to play over it' : 'They can play it, not remix it';
+      dom.shareRemixSub.textContent = remixHint(ok);
     });
     dom.shareVideoItem.addEventListener('click', openStory);
     dom.shareMidiItem.addEventListener('click', function () { toggleShareMenu(false); exportMidi(); });
@@ -7249,6 +7264,7 @@ export function startRuntime() {
     state.title = title || (kindOf(videoId) === 'sc' ? 'SoundCloud track' : 'YouTube video');
     state.duration = 0;
     useKind(kindOf(videoId));
+    syncEditor();
     syncTrackPanel();
     loadFailed = false;
     loadStartedAt = now();
@@ -8457,7 +8473,7 @@ export function startRuntime() {
       'srcTabs', 'addSheet', 'addSheetSub', 'addSheetNote', 'addSheetClose',
       'layersPanel', 'lyList', 'lyRoll', 'lyHint', 'lyDelete',
       'makeLoop', 'firstSteps', 'drawNote', 'editLabel', 'splitDialog', 'viewNotes', 'arrange', 'stems', 'trackTools', 'emptyTrack',
-      'shareMenu', 'shareLinkItem', 'shareVideoItem', 'shareVideoSub', 'shareMidiItem', 'shareKitItem', 'shareKeyItem', 'shareKeySub', 'shareFolderItem', 'shareFolderSub',
+      'shareMenu', 'shareLinkItem', 'shareVideoItem', 'shareMidiItem', 'shareKitItem', 'shareKeyItem', 'shareKeySub', 'shareFolderItem', 'shareFolderSub',
       'story', 'storyCanvas', 'storyHelp', 'storyRec', 'storyRecLabel', 'storyDone', 'storySave', 'storyShare', 'storyClose',
       'dailyBtn', 'dailyNum', 'dailyDot'
     ].forEach(function (id) { dom[id] = $(id); });
@@ -8661,7 +8677,12 @@ export function startRuntime() {
     // "Use video spot" only makes sense for a main key of a song: never for an extra key.
     // Your own sound: no video spot to use, but Tape, Reverse and Trim.
     let own = kfOwnKey(i);
-    dom.captureBtn.hidden = !!ex || activeKind === 'au';
+    dom.captureBtn.hidden = own || !dur;
+    if (!dom.captureBtn.hidden) {
+      let source = activeKind === 'sc' ? 'song' : 'video';
+      dom.captureBtn.textContent = 'Use ' + source + ' spot';
+      dom.captureBtn.dataset.tip = 'Move this key to where the ' + source + ' is paused';
+    }
     if (dom.edSrc) {
       let href = !ex && activeKind !== 'au' && dur ? sourceUrl(i) : '';
       dom.edSrc.hidden = !href;

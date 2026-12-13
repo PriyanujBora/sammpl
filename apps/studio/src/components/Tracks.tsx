@@ -94,7 +94,7 @@ export function Tracks() {
               </button>
             </div>
           </div>
-          <div className="opt metro shape" id="shapeWrap">
+          <div className="opt metro shape" id="shapeWrap" hidden>
             <div className="metro-pill" id="shapePill">
               <button type="button" className="metro-open" id="shapeOpen" aria-expanded="false" aria-controls="shapePop" data-tip="Shape your sound · Colour, Era, Space">
                 <span className="metro-dot" aria-hidden="true"></span>

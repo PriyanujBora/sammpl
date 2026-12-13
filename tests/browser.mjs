@@ -40,9 +40,24 @@ async function open(width, path) {
       unMute() {}
       setVolume() {}
       setPlaybackRate() {}
-      loadVideoById() {}
-      cueVideoById() {}
+      loadVideoById({ videoId }) { this.id = videoId }
+      cueVideoById({ videoId }) { this.id = videoId }
     }}
+    function Widget() {
+      let position = 0
+      return {
+        bind(event, callback) { if (event === 'ready') setTimeout(callback, 10) },
+        load(url, options) { setTimeout(options.callback, 10) },
+        getCurrentSound(callback) { callback({ duration: 185000, title: 'Test song' }) },
+        getPosition(callback) { callback(position) },
+        seekTo(ms) { position = ms },
+        play() { position += 100 },
+        pause() {},
+        setVolume() {}
+      }
+    }
+    Widget.Events = { READY: 'ready', PLAY_PROGRESS: 'progress', PAUSE: 'pause', FINISH: 'finish', ERROR: 'error' }
+    window.SC = { Widget }
   })
   await page.goto(origin + path, { waitUntil: 'domcontentloaded' })
   return page
@@ -125,6 +140,13 @@ async function unavailableSong() {
   console.log('Blocked player fallback and isolation passed')
 }
 
+async function pianoFile() {
+  const samples = Float32Array.from({ length: 48000 * 4 }, (_, i) =>
+    Math.sin(i * .0576) * .28 + Math.sin(i * .265) * Math.exp(-(i % 18000) / 800) * .55)
+  const buffer = Buffer.from(await encodeWav(samples, 48000).arrayBuffer())
+  return { name: 'Piano loop.wav', mimeType: 'audio/wav', buffer }
+}
+
 async function studio(width) {
   const p = await open(width, '/?site=app')
   await p.waitForFunction(() => window.app?.state.take?.events.length === 12 && !document.body.classList.contains('is-app-loading'))
@@ -161,10 +183,7 @@ async function studio(width) {
   await p.click('#splitOpen')
   assert.equal(await p.textContent('#splitGo'), 'Import audio')
   await p.keyboard.press('Escape')
-  const samples = Float32Array.from({ length: 48000 * 4 }, (_, i) =>
-    Math.sin(i * .0576) * .28 + Math.sin(i * .265) * Math.exp(-(i % 18000) / 800) * .55)
-  const buffer = Buffer.from(await encodeWav(samples, 48000).arrayBuffer())
-  await p.setInputFiles('#fileInput', { name: 'Piano loop.wav', mimeType: 'audio/wav', buffer })
+  await p.setInputFiles('#fileInput', await pianoFile())
   await p.waitForFunction(() => Math.abs(app.state.duration - 4) < .1)
   await p.click('#splitOpen')
   await p.click('#splitGo')
@@ -187,7 +206,13 @@ async function routes() {
     assert.equal(res.status(), 200)
     assert.match(await res.text(), /<h1/)
   }
-  const data = { v: 2, id: '5yBBaK1vGh4', t: 'Demo', n: 36, l: 0, p: Array.from({ length: 36 }, (_, i) => i), k: 'k.0.23,m.29.23' }
+  await p.close()
+  console.log('Static routes passed')
+}
+
+async function embeddedSong(song) {
+  const p = await open(1366, '/')
+  const data = { v: 2, id: song, t: 'Demo', n: 36, l: 0, p: Array.from({ length: 36 }, (_, i) => i), k: 'k.0.23,m.29.23' }
   const result = await p.request.post(origin + '/api/share', { data: { data }, headers: { origin } })
   assert.equal(result.status(), 200)
   const { id } = await result.json()
@@ -195,14 +220,46 @@ async function routes() {
   await p.waitForSelector('.gate.is-share')
   assert.equal(await p.locator('meta[name=robots]').getAttribute('content'), 'noindex, follow')
   await p.click('#gateBtn')
-  await p.waitForFunction(() => app.state.take?.events.length === 2)
+  await p.waitForFunction(() => app.state.duration && app.state.take?.events.length === 2 &&
+    !document.body.classList.contains('is-app-loading'), null, { timeout: 20000 })
+  const visible = async (selectors, expected) => {
+    for (const selector of selectors.split(' ')) assert.equal(await p.locator(selector).isVisible(), expected, song + ' ' + selector)
+  }
+  await visible('#shapeOpen #splitOpen #keyKnobs #resetShape #revKey #ringKey #takeLayer #drawNote #makeLoop #arrange #stems', false)
+  await visible('#captureBtn #hearKey #srcTabAdd #metroOpen #drumOpen #recBtn #takePlay #viewNotes', true)
+  assert.equal(await p.textContent('#captureBtn'), song.startsWith('sc:') ? 'Use song spot' : 'Use video spot')
+  await p.click('#shareBtn')
+  await visible('#shareVideoItem #shareKitItem #shareFolderItem #shareKeyItem', false)
+  await visible('#shareLinkItem #shareMidiItem', true)
+  await p.click('#shareBtn')
+
+  const file = await pianoFile()
+  await p.setInputFiles('#fileInput', file)
+  await p.click('.add-opt[data-role=melody]')
+  await p.click('.src-tab-ex .src-tab-label')
+  await p.waitForSelector('#keyPitch')
+  await visible('#shapeOpen #keyStretch #revKey', true)
+  await visible('#splitOpen #captureBtn', false)
+  await p.click('#shapeOpen')
+  assert.match(await p.innerText('#shapeNote'), /added sounds/)
+  await p.click('#shapeOpen')
+  await p.click('.src-tab-x')
+  await visible('#shapeOpen #keyKnobs', false)
+  await visible('#captureBtn', true)
+
+  await p.setInputFiles('#fileInput', file)
+  await p.click('.add-opt[data-role=replace]')
+  await p.waitForSelector('#splitOpen')
+  await visible('#shapeOpen #keyKnobs', true)
+  await p.click('#shareBtn')
+  await visible('#shareVideoItem #shareKitItem #shareKeyItem', true)
   await p.close()
-  console.log('Static routes and share passed')
+  console.log('Shared song, added sound and replacement passed', song)
 }
 
 async function responsive() {
   const p = await open(360, '/?site=landing')
-  const sizes = [360, 375, 768, 900, 901, 1024, 1280, 1440]
+  const sizes = [360, 375, 390, 430, 768, 900, 901, 1024, 1280, 1440]
   async function resize(selector) {
     for (const width of sizes) {
       await p.setViewportSize({ width, height: 830 })
@@ -213,6 +270,16 @@ async function responsive() {
           element.getBoundingClientRect().right <= innerWidth + 1
       }, selector)
       assert.ok(fits, selector + ' at ' + width)
+      if (selector === '#board' && width <= 900) {
+        const aligned = await p.evaluate(() => {
+          const buttons = ['dailyBtn', 'beatsBtn', 'shareBtn'].map(id => document.getElementById(id))
+          const [daily, beats, share] = buttons
+          const icon = b => b.querySelector('.ico').getBoundingClientRect().height
+          return daily.offsetWidth === daily.offsetHeight && daily.offsetWidth === share.offsetWidth &&
+            buttons.every(b => b.offsetHeight === daily.offsetHeight) && icon(daily) >= icon(beats)
+        })
+        assert.ok(aligned, 'Daily button at ' + width)
+      }
     }
   }
   await p.waitForSelector('.demo-key')
@@ -252,7 +319,8 @@ async function microphone() {
 }
 
 try {
-  for (const check of [responsive, microphone, routes, unavailableSong, () => landing(1366), () => landing(390), () => studio(1366), () => studio(390)]) {
+  for (const check of [responsive, microphone, routes, () => embeddedSong('5yBBaK1vGh4'), () => embeddedSong('sc:example/test'),
+    unavailableSong, () => landing(1366), () => landing(390), () => studio(1366), () => studio(390)]) {
     try { await check() } catch (e) { console.error(e); failures.push(e.message) }
   }
   assert.deepEqual(failures, [])
