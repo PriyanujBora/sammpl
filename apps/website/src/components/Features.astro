@@ -1,0 +1,92 @@
+<!-- INTERACTIVE BENTO FEATURE SHOWCASE -->
+      <section class="l-sec js-reveal" id="features" aria-label="What samppl does">
+        <h2 class="l-h2 l-feat-title">Play it. Record it. <span class="ft-line">Send it.</span></h2>
+
+        <div class="l-bento">
+          <!-- Card 1: Any song -->
+          <article class="b-card b-span-5">
+            <div class="b-card-top">
+              <h3>Any song</h3>
+              <p>Search it, or paste a YouTube or SoundCloud link.</p>
+            </div>
+            <ul class="mini-songs" id="bentoSongs">
+              <li class="is-active">
+                <img src="https://i.ytimg.com/vi/UYIAfiVGluk/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer">
+                <span><b>Hide and Seek</b><small>Imogen Heap · YouTube</small></span>
+                <span class="song-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+              </li>
+              <li>
+                <img src="https://i.ytimg.com/vi/djV11Xbc914/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer">
+                <span><b>Take On Me</b><small>a-ha · YouTube</small></span>
+                <span class="song-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+              </li>
+              <li>
+                <img src="https://i1.sndcdn.com/artworks-000067273316-smsiqx-t500x500.jpg" alt="" loading="lazy" referrerpolicy="no-referrer">
+                <span><b>Flickermood</b><small>Forss · SoundCloud</small></span>
+                <span class="song-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+              </li>
+            </ul>
+          </article>
+
+          <!-- Card 2: Interactive Hold to Play -->
+          <article class="b-card b-span-4">
+            <div class="b-card-top">
+              <h3>Hold to play</h3>
+              <p>A key sounds for exactly as long as you hold it.</p>
+            </div>
+            <div class="hold-stage">
+              <div class="hold-row">
+                <button type="button" class="hold-key-btn" id="holdKeyBtn" aria-label="Press and hold key H">H</button>
+                <div class="hold-meter"><div class="hold-meter-fill" id="holdMeterFill"></div></div>
+              </div>
+            </div>
+          </article>
+
+          <!-- Card 3: Interactive Shuffle -->
+          <article class="b-card b-span-3">
+            <div class="b-card-top">
+              <h3>Shuffle</h3>
+              <p>New spots for every key, in one tap.</p>
+            </div>
+            <div class="shuffle-stage">
+              <div class="shuffle-rail" id="shuffleRail" aria-hidden="true"></div>
+              <button type="button" class="shuffle-trigger" id="shuffleDemoBtn">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 4l3 3l-3 3"/><path d="M18 20l3 -3l-3 -3"/><path d="M3 7h3a5 5 0 0 1 5 5a5 5 0 0 0 5 5h5"/><path d="M21 7h-5a4.978 4.978 0 0 0 -3 1m-4 8a4.984 4.984 0 0 1 -3 1h-3"/></svg>
+                Shuffle slices
+              </button>
+            </div>
+          </article>
+
+          <!-- Card 4: Interactive 12-step Record Sequencer -->
+          <article class="b-card b-span-6">
+            <div class="b-card-top">
+              <h3>Record a beat</h3>
+              <p>Hit Record, play, stop. It’s saved.</p>
+            </div>
+            <div class="seq-stage">
+              <div class="seq-head">
+                <span class="rec-chip"><i></i>REC 0:08</span>
+              </div>
+              <div class="seq-grid" id="seqGrid"></div>
+            </div>
+          </article>
+
+          <!-- Card 5: Send as a link -->
+          <article class="b-card b-span-6">
+            <div class="b-card-top">
+              <h3>Send it as a link</h3>
+              <p>It plays on your friend’s screen. Then it’s their turn.</p>
+            </div>
+            <div class="link-visual" aria-hidden="true">
+              <div class="bubble">flipped take on me in 30 seconds</div>
+              <div class="link-card">
+                <img src="https://i.ytimg.com/vi/djV11Xbc914/mqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer">
+                <div class="link-meta">
+                  <span class="link-host">app.samppl.space/b/k8x4m2</span>
+                  <b>@priyanuj shared a samppl, give it a go &lt;3</b>
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>

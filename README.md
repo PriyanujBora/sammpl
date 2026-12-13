@@ -13,15 +13,9 @@ This file explains how samppl works today: what it is, how each part is built, t
 
 ## 1. What samppl is
 
-**samppl turns any song on YouTube or SoundCloud into a keyboard instrument.**
+samppl is a browser sampler. Start with the built-in lo-fi kit, import an audio file or record a sound. Play the slices on 16 pads or 36 keys, layer a beat, arrange sections and export tracks.
 
-- Every key on your keyboard (36 of them: `1`–`0`, `Q`–`P`, `A`–`L`, `Z`–`M`) starts the song at a different moment.
-- Hold a key and that moment plays for as long as you hold it. Let go and it stops.
-- Press several keys in rhythm and you have a beat.
-- You can record a beat and share it as a short link. When a friend opens the link, your beat plays back on their screen, and then it's their turn.
-- Beats and key layouts can be saved, and optionally synced to an account (Google sign-in).
-
-**What it never does:** download, record, rip or separate audio. It only sends play / seek / pause commands to the official YouTube and SoundCloud embedded players. A "beat" is just a list of which keys were pressed and when, never sound.
+The optional YouTube and SoundCloud sources use their official players. They store references and timings. File and microphone recordings use Web Audio and can be split, processed, or shared as audio.
 
 **History:** the project started as **YT-KEYS** (YouTube only, at `ytkeys.priybora01.workers.dev`). It was renamed **samppl** when the domain `samppl.space` was bought, and SoundCloud support was added. Some internal names (`ytkeys` database, `ytkeys_*` storage keys, `ytk_session` cookie) keep the old name on purpose, so existing data and sign-ins keep working.
 
@@ -31,12 +25,13 @@ This file explains how samppl works today: what it is, how each part is built, t
 
 | Layer | Technology |
 | --- | --- |
-| Front end | Plain HTML, CSS and JavaScript. **No framework and no build step.** |
+| Front end | Astro for the website, React + Vite + TypeScript for the studio |
 | Back end | One **Cloudflare Worker** (`worker/index.js`) |
 | Database | **Cloudflare D1** (SQLite), database name `ytkeys` |
-| Static files | Served by the same Worker via **Workers Static Assets** (`public/`) |
+| Static files | Served by the same Worker via **Workers Static Assets** (`dist/`) |
 | Search cache | Cloudflare **Cache API** (24 hours) |
-| Sound | Official **YouTube IFrame Player API** and **SoundCloud Widget API** |
+| Audio storage | Cloudflare R2 via the `CLIPS` binding |
+| Sound | Web Audio, official **YouTube IFrame Player API** and **SoundCloud Widget API** |
 | Sign-in | **Google OAuth 2.0** (live); email magic links via **Resend** (built, not yet switched on) |
 | Fonts | **Allo** and **Allo Friendly** by Josh Puckett (SIL Open Font License), self-hosted |
 | Icons | **Tabler Icons** style, inline SVG, one stroke weight |
@@ -47,107 +42,34 @@ This file explains how samppl works today: what it is, how each part is built, t
 
 ## 3. Folder layout
 
-```
-another test/
-├── public/                  everything the browser downloads
-│   ├── index.html           landing page + the app, in one page
-│   ├── style.css            all styles (~2,400 lines)
-│   ├── app.js               all front-end logic (~3,700 lines)
-│   ├── privacy.html         the privacy page (samppl.space/privacy)
-│   ├── _headers             security + caching headers for static files
-│   └── fonts/
-│       ├── AlloVariable.woff2
-│       ├── AlloVariableFriendly.woff2
-│       └── OFL.txt          the font licence
-├── worker/
-│   └── index.js             the Worker: routing, API, sign-in, share pages (~750 lines)
-├── migrations/              database tables, applied in order
-│   ├── 0001_init.sql
-│   ├── 0002_art.sql
-│   └── 0003_shares_and_keys.sql
-├── lab/sc-test.html         a scratch page used while building SoundCloud support
-├── screenshots/             screenshots taken during development
-├── wrangler.jsonc           Cloudflare settings (public values only)
-├── .dev.vars                local-only settings (never uploaded, git-ignored)
-├── package.json             npm scripts
-├── .claude/launch.json      how the Claude app starts the local dev server
-└── *.md                     documentation
-```
-
-`.gitignore` excludes `node_modules/`, `.wrangler/` and `.dev.vars`.
-
----
-
-## 4. Addresses and how traffic is routed
-
-| Address | What it serves |
+| Path | Purpose |
 | --- | --- |
-| `https://samppl.space` | The **landing page** only. No players load. Its buttons open the app. |
-| `https://app.samppl.space` | The **app**. Opens straight onto the keys (no start screen). |
-| `https://app.samppl.space/b/<id>` | A **shared beat**: the app, opened on that beat, with a link preview for chat apps. |
-| `https://samppl.space/privacy` | The privacy page. |
-| `https://www.samppl.space/…` | 301 redirect → `https://samppl.space/…` |
-| `https://samppl.space/b/…` | 301 redirect → `https://app.samppl.space/b/…` |
-| `https://ytkeys.priybora01.workers.dev/…` | 301 redirect → `https://app.samppl.space/…` (the old address, kept so old links still work) |
+| `apps/website/src/` | Astro pages, homepage sections, animations and demo preview |
+| `apps/studio/src/` | React components, Zustand view state, TanStack Query, styles, runtime and lazy tools |
+| `packages/audio-engine/src/` | Audio analysis, PCM conversion, effects, synthesis, MIDI, splitting and export |
+| `packages/shared/src/` | Key layouts and saved beat encoding |
+| `packages/design-tokens/` and `packages/ui/src/` | Fonts, colours, shared styles, wordmark and tooltips |
+| `public/` | Fonts, icons, crawler files, cache rules, manifest and service worker |
+| `worker/` and `migrations/` | Cloudflare routing, APIs and D1 schema |
+| `tests/` | Audio unit tests and browser regression checks |
 
-### How one Worker serves two sites
+## 4. Addresses and routing
 
-All three domains point at the **same Worker**. The Worker looks at the address the visitor used (`routeByHost` in `worker/index.js`), using two settings from `wrangler.jsonc`:
+One Worker serves two builds. Wrangler runs `scripts/build.mjs` before local development and deployment. Vite produces a hashed studio entry and lazy chunks. Astro uses the entry from the Vite manifest for the playable demo, renders the website and copies static files. The build combines both outputs in `dist/`. Keep the two builds together.
 
-- `SITE_HOST = samppl.space`
-- `APP_HOST = app.samppl.space`
-
-Then:
-
-1. `www.` → redirect to the bare domain.
-2. `*.workers.dev` → redirect to the app address.
-3. On `samppl.space`:
-   - `/b/…` → redirect to the app.
-   - `GET /api/share/<id>` is allowed (the landing demo can read a shared beat).
-   - Any other `/api/…` → 404 (the landing page has no API).
-   - The page itself is served with `<html data-site="landing" data-app-url="https://app.samppl.space/">`.
-4. On `app.samppl.space`, the page is served with `<html data-site="app">`.
-
-The marking is done with Cloudflare's **HTMLRewriter**, which edits the HTML as it streams out. The front end reads `data-site` and behaves accordingly:
-
-| `data-site` | Behaviour |
-| --- | --- |
-| `landing` | Only the landing page. The audio engine and accounts never start. "Start playing" goes to the app. |
-| `app` | Skips the landing page and opens on the keys. Shared links still show a short "Someone made a beat out of …" screen first. |
-| none (`all`) | Landing page and app in one page. Used locally. |
-
-**Locally** you can preview each mode by adding `?site=landing` or `?site=app` to `http://localhost:8123`. This override only works on `localhost` / `127.0.0.1`.
-
-### Which requests the Worker sees first
-
-Workers Static Assets normally serves files directly without running the Worker. `run_worker_first` in `wrangler.jsonc` makes the Worker run first for:
-
-- `/` and `/index.html` (to mark the page as landing or app)
-- `/api/*` (the API)
-- `/b/*` (share pages)
-
-Everything else (`style.css`, `app.js`, fonts, `privacy.html`) is served straight from the edge.
-
----
+- `samppl.space/` serves the static Astro homepage. Guides and privacy keep their existing URLs.
+- `app.samppl.space/` serves the React app. The Worker resolves the studio document internally so the visible URL stays at the root.
+- `/b/:id` opens the studio with share metadata and project data supplied by the Worker.
+- `/api/*` handles server requests. Static assets under `/_astro/` and `/studio/assets/` are content-hashed and cacheable.
+- Local development uses `/?site=landing` and `/?site=app`. The local root opens the website.
 
 ## 5. The front end
 
-All of it lives in three files: `public/index.html`, `public/style.css` and `public/app.js`. `app.js` is a single script wrapped in one function. It has no dependencies and loads the YouTube and SoundCloud player scripts only when needed.
+### 5.1 Studio and website
 
-### 5.1 The page structure (`index.html`)
+React mounts the workspace in `apps/studio/src/main.tsx`. Zustand publishes structural changes to the track headers, pads, key controls and navigation. The existing JavaScript controller in `runtime.js` still owns recording, playback, project edits and several native event handlers. Pad meters and the playhead update directly during playback. Keep React renders out of the audio clock.
 
-- **The gate (`#gate`)**: the landing page. It sits on top of the app and is hidden once you start playing. It contains:
-  - **Nav:** logo and "Open the app".
-  - **Hero:** "Turn any song into *a beat.*" The last words rotate between *a beat.*, *a sampler.*, *an instrument.*, *a drum kit.* and *a remix.*
-  - **Mosaic (bento grid):** the playable demo as a large tile, plus "Any song", "Hold to play", "Record a beat" and "Send it as a link" tiles.
-  - **Closing:** "Your next beat is hiding in a song you love." and a button.
-  - **Footer:** laid out like luma.com's, with a hairline row holding the logo and links on the left and an email icon on the right, then a row of small grey legal links.
-- **Top bar:** logo, My beats (with count), My keys (shown once a layout is saved), Share, Sign in with Google, account menu.
-- **Stage:** the visible video player (or SoundCloud artwork screen), the song card, and the **key map** (a timeline strip showing where each key starts, with drag handles).
-- **Key editor:** nudge ‹ ›, "Use video spot", reset a moved key.
-- **Deck bar:** sound length (Hold, ¼s, ½s, 1s, 2s), layout (16 / 36 keys), and on the right Shuffle, Save keys and Record.
-- **Keyboard board:** the drawn keycaps.
-- **My beats sheet**, **sign-in dialog**, and hidden **voice mounts** (where the extra players live).
+The Astro website starts its interactive cards, wordmark, demo keyboard and footer independently. Playing the recorded demo loads the studio engine on demand. If the embed fails, a one-shot version of the synthesized starter beat plays instead. The demo does not save over a project.
 
 ### 5.2 The sound engine: five voices
 
@@ -167,7 +89,7 @@ After a sound ends, the voice **re-parks** at its key's start, so the next press
 
 **Choke rule:** a new hit cuts the previous sound unless you're still holding its key, so sounds never pile up. The cut happens when the new sound actually starts (`chokeEarlier`), not on the key press, so there is no gap of silence.
 
-Main settings (`CONFIG` at the top of `app.js`):
+Main settings (`CONFIG` at the top of `apps/studio/src/runtime.js`):
 
 | Setting | Value | Meaning |
 | --- | --- | --- |
@@ -272,10 +194,10 @@ Browser storage keys used:
 
 ### 5.10 The landing demo
 
-The large mosaic tile is a drawn keyboard that plays a pattern by itself. Pressing **Play the beat** starts the **real engine** on the landing page: it loads "Just for Now" by Imogen Heap (YouTube `5yBBaK1vGh4`), replays a recorded beat while the drawn keys light up, and then the visitor can jam along on their own keyboard.
+The demo is a drawn keyboard that plays a pattern by itself. Pressing **Play the samppl** starts the **real engine** on the landing page: it loads "Just for Now" by Imogen Heap (YouTube `5yBBaK1vGh4`), replays a recorded beat while the drawn keys light up, and then the visitor can jam along on their own keyboard.
 
 - The beat currently in it is a placeholder (16 hits at about 74 BPM).
-- `LANDING_DEMO_SHARE` in `app.js` can be set to a short-link id; the demo then plays that shared beat instead. The plan is for a real "Just for Now" flip to be recorded in the app and its id dropped in here.
+- `LANDING_DEMO_SHARE` in `apps/studio/src/runtime.js` can be set to a short-link id; the demo then plays that shared beat instead. The plan is for a real "Just for Now" flip to be recorded in the app and its id dropped in here.
 - The demo never saves anything into the visitor's own data (`noSave`), and Enter doesn't start recording on the landing page.
 
 ### 5.11 Tooltips and toasts
@@ -319,7 +241,7 @@ Buttons use a `data-tip` attribute; `setupTooltips` shows a custom dark tooltip 
 - **Beats:** you can only list, change or delete your own. Each person can keep up to 1,000.
 - **Shares:** anyone can create one, up to 60 an hour per network. IP addresses are stored only as a hash, for that limit. Payloads are cleaned and checked against strict patterns (`SONG_RE`, `TAKE_RE`, `ART_RE`) and capped at 12,000 characters.
 - **Usernames:** 3–20 characters of `a-z 0-9 _`, unique regardless of capitals.
-- **Static headers** (`public/_headers`): `Referrer-Policy: strict-origin-when-cross-origin`, `X-Content-Type-Options: nosniff`, and a `Permissions-Policy` that turns off camera, microphone and location. `app.js` and `style.css` are always re-checked; fonts are cached for a year.
+- The rules in `public/_headers` allow same-origin microphone use and cache hashed files and fonts for a year.
 
 ### 6.3 The database (D1)
 
@@ -356,7 +278,7 @@ All three are applied to both the local and the live database.
 - The current song's artwork shows as a faint blurred glow behind the top of the stage.
 - No settings screen: everything is on the main screen.
 
-Main colour tokens (`:root` in `style.css`):
+Main colour tokens (`:root` in `packages/design-tokens/index.css`):
 
 | Token | Value | Used for |
 | --- | --- | --- |
@@ -395,15 +317,11 @@ Being variable fonts, they are tuned with `font-variation-settings`:
 
 ### 7.3 Logo
 
-- **Mark:** seven rounded vertical bars of different heights, like a small sound wave, in an SVG. They currently use a violet → magenta → pink gradient (`#8B5CF6` → `#D946EF` → `#F472B6`). On hover the bars bounce briefly.
-- **Wordmark:** "samppl" in Allo, weight 800, roundness 100, tight letter spacing.
-- **Favicon:** the mark on a dark rounded square, embedded in the HTML as a data URI.
-
-The gradient on the mark is the only colour left on the landing page. Making it white to match is an open option.
-
----
+The six Allo letters use the shared pop colours and a hover or tap animation. The landing page emits miniature logos when the rotating headline returns to the wordmark. The floating song cards respond to those bursts.
 
 ## 8. Running it on your computer
+
+Use Node 24 and npm from the repository root.
 
 ```powershell
 npm install
@@ -423,6 +341,10 @@ npm scripts (`package.json`):
 
 | Script | Runs |
 | --- | --- |
+| `build` | Build Vite and Astro into `dist/` |
+| `typecheck` | Check the TypeScript modules |
+| `test` | Run audio and beat compatibility tests |
+| `test:browser` | With the local Worker running, exercise the UI in installed Chrome. Creates a share in local D1 and uses a simulated video player. |
 | `dev` | `wrangler dev --port 8123` |
 | `deploy` | `wrangler deploy` |
 | `db:migrate:local` | apply migrations to the local database |
@@ -431,7 +353,7 @@ npm scripts (`package.json`):
 **`.dev.vars`** (local only, never committed or uploaded):
 
 - `DEV_LOGIN=1`: email sign-in works locally **without sending email**; the dialog shows a button to open the link directly. It only works on localhost.
-- `SITE_HOST=` and `APP_HOST=` left blank, so local runs in "landing + app in one page" mode. Without this, `wrangler dev` pretends to be the first custom domain and the routing gets confused.
+- Leave `SITE_HOST=` and `APP_HOST=` blank for local previews if Wrangler emulates the first custom domain.
 - Optionally `GOOGLE_CLIENT_SECRET` and `YOUTUBE_API_KEY` for testing those locally.
 
 To wipe the local database, delete `.wrangler/state` and run the migrate command again.
@@ -448,7 +370,7 @@ YouTube refuses to play embeds on `file://` pages (error 153), so always open th
 - **Worker name:** `ytkeys`.
 - **Database:** D1 `ytkeys`, id `217449fc-d6f6-4ef2-8858-f2a6055965fa`.
 - **Observability** (logs) is on.
-- **Deploying:** `npx wrangler deploy` (or `npm run deploy`). Wrangler uploads the Worker code and the `public/` folder together, so one command updates both.
+- **Deploying:** `npx wrangler deploy` (or `npm run deploy`). Wrangler uploads the Worker code and the `dist/` folder together, so one command updates both.
 - **Rule:** whenever a new file appears in `migrations/`, run `npm run db:migrate:remote` **before** deploying.
 - The last live deploy was version `0bdc57a2`. The mosaic landing page described in this guide is built and tested locally but not deployed yet.
 
@@ -460,10 +382,10 @@ YouTube refuses to play embeds on `file://` pages (error 153), so always open th
   "main": "worker/index.js",
   "compatibility_date": "2026-01-01",
   "assets": {
-    "directory": "./public",           // static files
+    "directory": "./dist",           // static files
     "binding": "ASSETS",               // the Worker reads them via env.ASSETS
     "not_found_handling": "none",
-    "run_worker_first": ["/", "/index.html", "/api/*", "/b/*"]
+    "run_worker_first": ["/", "/index.html", "/api/*", "/b/*", "/share-target", "/studio", "/studio/", "/studio/index.html"]
   },
   "d1_databases": [{ "binding": "DB", "database_name": "ytkeys",
                      "database_id": "217449fc-…", "migrations_dir": "migrations" }],
@@ -526,10 +448,10 @@ Email sign-in links are fully built but switched off. To turn them on: create a 
 
 ## 10. Privacy
 
-`public/privacy.html` (live at `samppl.space/privacy`) explains in plain words:
+`apps/website/src/pages/privacy.astro` (live at `samppl.space/privacy`) explains in plain words:
 
 - Songs play through YouTube's and SoundCloud's official players, under their own policies.
-- Without an account, everything stays in the browser.
+- Unshared local recordings stay in the browser.
 - With an account: the email, Google id, username and saved beats are stored on Cloudflare.
 - Shared links store the beat and a hashed IP address (for rate limiting).
 - Third parties involved: Cloudflare (hosting), Google (sign-in and search), Resend (email, if used), YouTube and SoundCloud (players).
@@ -569,11 +491,10 @@ Decisions the owner reversed after trying them (kept out on purpose):
 
 - [ ] Record the real "Just for Now" flip in the app, share it, and put its id in `LANDING_DEMO_SHARE`.
 - [ ] Deploy the new mosaic landing page.
-- [ ] Decide whether the logo mark goes white to match the monochrome page.
 - [ ] Google Cloud: add the `app.samppl.space` origin and callback; update branding to samppl.
 - [ ] Cloudflare + Spaceship: turn on DNSSEC.
 - [ ] Cloudflare: turn on Always Use HTTPS.
 - [ ] Optional: Resend email sign-in; Google branding verification through Search Console.
 - [ ] Clean up two test share links in the live database (`dcyWhvU3`, `cyZc8gjd`).
 
-**Parked ideas:** an "Audio Mode" using your own audio file (zero delay), MIDI pads, a step sequencer, a per-beat preview image, monetization.
+**Parked ideas** include per-beat preview images.

@@ -1,0 +1,12 @@
+{
+  "name": "@samppl/website",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "dependencies": {
+    "@samppl/ui": "*",
+    "@samppl/shared": "*",
+    "astro": "^7.5.1"
+  },
+  "devDependencies": {}
+}

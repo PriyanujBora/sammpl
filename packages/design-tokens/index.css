@@ -1,0 +1,96 @@
+/* Shared Allo fonts, colours, surfaces, spacing and motion. */
+@font-face {
+  font-family: "Allo";
+  src: url("/fonts/AlloVariable-core.woff2") format("woff2");
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00BC-00BD, U+00D7, U+2013-2026, U+2039-203A, U+2190-2193, U+21B5;
+}
+
+@font-face {
+  font-family: "Allo";
+  src: url("/fonts/AlloVariable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0080-009F, U+00A1-00A8, U+00AA-00B6, U+00B8-00BB, U+00BE-00D6, U+00D8-024F, U+0370-04FF, U+2000-2012, U+2027-2038, U+203B-218F, U+2194-21B4, U+21B6-FFFF;
+}
+
+@font-face {
+  font-family: "Allo Friendly";
+  src: url("/fonts/AlloVariableFriendly-core.woff2") format("woff2");
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00BC-00BD, U+00D7, U+2013-2026, U+2039-203A, U+2190-2193, U+21B5;
+}
+
+@font-face {
+  font-family: "Allo Friendly";
+  src: url("/fonts/AlloVariableFriendly.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0080-009F, U+00A1-00A8, U+00AA-00B6, U+00B8-00BB, U+00BE-00D6, U+00D8-024F, U+0370-04FF, U+2000-2012, U+2027-2038, U+203B-218F, U+2194-21B4, U+21B6-FFFF;
+}
+
+@font-face {
+  font-family: "Allo Fallback";
+  src: local("Arial"), local("Segoe UI"), local("Helvetica Neue");
+  ascent-override: 90.5%;
+  descent-override: 22.5%;
+  line-gap-override: 0%;
+  size-adjust: 107%;
+}
+
+/* --------------------------------------------------------------------------
+   Tokens
+   -------------------------------------------------------------------------- */
+:root {
+  color-scheme: dark;
+
+  --bg: #070709;
+  --bg-2: #0D0D11;
+  --surface: #121217;
+  --surface-2: #18181F;
+  --surface-3: #22222B;
+  --surface-4: #2B2B36;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-2: rgba(255, 255, 255, 0.14);
+
+  --ink: #F5F4F0;
+  --ink-2: #B6B4AC;
+  --ink-3: #86847E;
+  --ink-4: #4E4D49;
+
+  /* Calm stage, Allo Pop colours spent only where something is alive. */
+  --accent: #F5F4F0;
+  --accent-2: #FFFFFF;
+  --accent-ink: #070709;
+
+  --pop-pink: #FF5FA8;
+  --pop-orange: #FF9A2E;
+  --pop-yellow: #FFD93D;
+  --pop-green: #8BEA3A;
+  --pop-cyan: #45D7FF;
+  --pop-peach: #FFC9A8;
+  --pop-ink: #1B0F45;
+
+  --rec: #FF4D4F;
+  --rec-ink: #FFFFFF;
+
+  --key: #1D1D24;
+  --key-hover: #25252E;
+  --key-edge: #08080B;
+
+  --font-ui: "Allo Friendly", "Allo Fallback", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-display: "Allo", "Allo Friendly", "Allo Fallback", "Segoe UI", system-ui, sans-serif;
+
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+
+  --gutter: 28px;
+  --maxw: 1240px;
+  --radius: 18px;
+}

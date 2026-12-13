@@ -27,7 +27,9 @@ const MIN_D = 30;
 
 export function createRoll(root, host) {
   const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-  const ROW = coarse ? 24 : 19;
+  let ROW = coarse ? 26 : 23;
+  let tracks = false;
+  const rowIndex = e => rows.indexOf(tracks ? host.layerOf(e) : e.i);
   const LABEL_W = 26;
 
   root.classList.add('roll');
@@ -40,6 +42,10 @@ export function createRoll(root, host) {
   labels.className = 'roll-keys';
   const grid = document.createElement('div');
   grid.className = 'roll-grid';
+  const ruler = document.createElement('div');
+  ruler.className = 'beat-ruler';
+  const drums = document.createElement('div');
+  drums.className = 'drum-grid';
   const lines = document.createElement('div');
   lines.className = 'roll-lines';
   const hitsEl = document.createElement('div');
@@ -50,7 +56,7 @@ export function createRoll(root, host) {
   const head = document.createElement('div');
   head.className = 'roll-head';
   head.hidden = true;
-  grid.append(lines, hitsEl, box, head);
+  grid.append(ruler, lines, drums, hitsEl, box, head);
   root.append(labels, grid);
 
   let rows = [];            // key indexes, top to bottom
@@ -70,13 +76,68 @@ export function createRoll(root, host) {
   }
   function tell() { host.selection(selected.size); }
 
+  // The same events, drag gestures and selection power both views.
+  function paintDrums(beat, total) {
+    drums.replaceChildren();
+    const row = rows.indexOf(0);
+    const pattern = tracks && row !== -1 && host.drums();
+    if (!pattern) return;
+    drums.style.top = row * ROW + 'px';
+    drums.style.opacity = pattern.muted ? '0.25' : '1';
+    const voices = Object.values(pattern.hits);
+    const steps = total / beat * 4;
+    const fragment = document.createDocumentFragment();
+    voices.forEach((notes, j) => {
+      for (let i = Math.ceil(pattern.offset); i - pattern.offset < steps && i < 1024; i++) {
+        const x = (i - pattern.offset) / steps;
+        const v = notes[(i + 16) % 16];
+        if (!v || x < 0) continue;
+        const hit = document.createElement('i');
+        hit.style.left = x * 100 + '%';
+        hit.style.width = 66 / steps + '%';
+        hit.style.top = j * 100 / voices.length + '%';
+        hit.style.height = 75 / voices.length + '%';
+        hit.style.opacity = Math.max(0.4, Math.abs(v));
+        fragment.append(hit);
+      }
+    });
+    drums.append(fragment);
+  }
+
+  // Tiny envelopes from the original sound help identify each chop.
+  function envelope(e, el) {
+    const s = host.sample(e);
+    if (!s || !s.buffer || e.d / span() < 0.045) return;
+    const data = s.buffer.getChannelData(0);
+    const start = Math.floor(s.start * s.buffer.sampleRate);
+    const step = Math.min(data.length - start, e.d * s.rate * s.buffer.sampleRate / 1000) / 64;
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 32;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#221633';
+    for (let x = 0; x < 64; x++) {
+      let peak = 0;
+      for (let k = 0; k < 16; k++) peak = Math.max(peak, Math.abs(data[Math.floor(start + (x + k / 16) * step)] || 0));
+      const height = Math.max(1, Math.sqrt(peak) * 32);
+      ctx.fillRect(x * 2, 16 - height / 2, 1.5, height);
+    }
+    el.append(canvas);
+  }
+
   function render() {
     const tk = take();
     const evs = shown(tk);
     // Forget selected hits that no longer exist.
     selected.forEach(function (e) { if (evs.indexOf(e) === -1) selected.delete(e); });
     const used = new Set(evs.map(function (e) { return e.i; }));
-    rows = Array.from(used).sort(function (a, b) { return a - b; });
+    const lanes = host.trackRows();
+    tracks = !!lanes;
+    ROW = tracks ? (coarse ? 42 : 38) : (coarse ? 26 : 23);
+    rows = lanes || Array.from(used).sort(function (a, b) { return a - b; });
+    labels.hidden = tracks;
+    root.setAttribute('aria-roledescription', tracks ? 'track timeline' : 'piano roll');
+    root.setAttribute('aria-label', (tracks ? 'Tracks' : 'Piano roll') + '. Arrow keys move selected hits, Delete removes them.');
     const h = Math.max(1, rows.length) * ROW;
     root.style.setProperty('--row', ROW + 'px');
     root.style.setProperty('--label-w', LABEL_W + 'px');
@@ -84,7 +145,7 @@ export function createRoll(root, host) {
     labels.style.height = h + 'px';
 
     labels.textContent = '';
-    rows.forEach(function (i) {
+    if (!tracks) rows.forEach(function (i) {
       const k = document.createElement('div');
       k.className = 'roll-key';
       k.textContent = host.label(i);
@@ -95,6 +156,16 @@ export function createRoll(root, host) {
     lines.textContent = '';
     const beat = host.beatMs();
     const total = span();
+    ruler.replaceChildren();
+    paintDrums(beat, total);
+    const stride = Math.max(1, 2 ** Math.ceil(Math.log2(total / beat * 38 / gridW())));
+    for (let b = 0; b * beat < total - 1; b += stride) {
+      const tick = document.createElement('span');
+      tick.textContent = b % 4 === 0 ? 'Bar ' + (b / 4 + 1) : String(b % 4 + 1);
+      tick.style.left = (b * beat / total * 100) + '%';
+      ruler.append(tick);
+    }
+    grid.style.setProperty('--subdivision', (beat / total * 25) + '%');
     if (beat > 0 && total / beat <= 128) {
       for (let b = 1, x = beat; x < total - 1; b++, x += beat) {
         const ln = document.createElement('i');
@@ -109,6 +180,12 @@ export function createRoll(root, host) {
     evs.forEach(function (e) {
       const el = document.createElement('div');
       el.className = 'roll-hit';
+      if (tracks) {
+        const key = document.createElement('b');
+        key.textContent = host.label(e.i);
+        el.append(key);
+        envelope(e, el);
+      }
       const edge = document.createElement('span');
       edge.className = 'roll-edge';
       el.appendChild(edge);
@@ -123,14 +200,14 @@ export function createRoll(root, host) {
     const el = els.get(e);
     if (!el) return;
     const total = span();
-    const row = rows.indexOf(e.i);
+    const row = rowIndex(e);
     const l = host.layerOf(e);
     const left = Math.max(0, Math.min(e.t, total)) / total * 100;
     let w = Math.max(e.d || MIN_D, 1) / total * 100;
     if (left + w > 100) w = 100 - left;
     el.style.left = left + '%';
     el.style.width = 'max(4px, ' + w + '%)';
-    el.style.top = (row * ROW + 2) + 'px';
+    el.style.top = (row * ROW + (tracks ? 5 : 2)) + 'px';
     el.style.setProperty('--c', host.colorOf(l));
     el.classList.toggle('is-sel', selected.has(e));
     el.classList.toggle('is-muted', !!host.isMuted(l));
@@ -228,7 +305,7 @@ export function createRoll(root, host) {
       shown(tk).forEach(function (e) {
         const x = e.t / total * rect.width;
         const w = Math.max(4, (e.d || MIN_D) / total * rect.width);
-        const y = rows.indexOf(e.i) * ROW;
+        const y = rowIndex(e) * ROW;
         if (x < R && x + w > L && y < B && y + ROW > T) pick.add(e);
       });
       selectOnly(Array.from(pick));
@@ -241,6 +318,9 @@ export function createRoll(root, host) {
     drag = null;
     box.hidden = true;
     try { grid.releasePointerCapture(ev.pointerId); } catch (err) { /* ignore */ }
+    if (tracks && d.mode === 'box' && !d.moved && ev.type === 'pointerup') {
+      host.draw(rows[Math.floor(d.y0 / ROW)], d.x0 * msPerPx());
+    }
     if ((d.mode === 'move' || d.mode === 'size') && d.moved) host.changed(true);
     else if (d.mode === 'move' && !d.moved && d.anchor) host.preview(d.anchor);
   }

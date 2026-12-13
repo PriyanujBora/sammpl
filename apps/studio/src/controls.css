@@ -1,174 +1,3 @@
-/* ==========================================================================
-   YT-KEYS — "Night Keys"
-   A dark instrument: one neutral family of stepped surfaces, one lit
-   color (signal lime) that only means "this is sounding" or "this is the
-   thing you're acting on". Allo throughout.
-   Sections: fonts · tokens · base · controls · gate · topbar · search
-             · stage · screen · info · deck · keys · toast · modal
-             · voices · responsive
-   ========================================================================== */
-
-@font-face {
-  font-family: "Allo";
-  src: url("/fonts/AlloVariable-core.woff2") format("woff2");
-  font-weight: 400 900;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00BC-00BD, U+00D7, U+2013-2026, U+2039-203A, U+2190-2193, U+21B5;
-}
-
-@font-face {
-  font-family: "Allo";
-  src: url("/fonts/AlloVariable.woff2") format("woff2");
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+0080-009F, U+00A1-00A8, U+00AA-00B6, U+00B8-00BB, U+00BE-00D6, U+00D8-024F, U+0370-04FF, U+2000-2012, U+2027-2038, U+203B-218F, U+2194-21B4, U+21B6-FFFF;
-}
-
-@font-face {
-  font-family: "Allo Friendly";
-  src: url("/fonts/AlloVariableFriendly-core.woff2") format("woff2");
-  font-weight: 400 800;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00BC-00BD, U+00D7, U+2013-2026, U+2039-203A, U+2190-2193, U+21B5;
-}
-
-@font-face {
-  font-family: "Allo Friendly";
-  src: url("/fonts/AlloVariableFriendly.woff2") format("woff2");
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+0080-009F, U+00A1-00A8, U+00AA-00B6, U+00B8-00BB, U+00BE-00D6, U+00D8-024F, U+0370-04FF, U+2000-2012, U+2027-2038, U+203B-218F, U+2194-21B4, U+21B6-FFFF;
-}
-
-@font-face {
-  font-family: "Allo Fallback";
-  src: local("Arial"), local("Segoe UI"), local("Helvetica Neue");
-  ascent-override: 90.5%;
-  descent-override: 22.5%;
-  line-gap-override: 0%;
-  size-adjust: 107%;
-}
-
-/* --------------------------------------------------------------------------
-   Tokens
-   -------------------------------------------------------------------------- */
-:root {
-  color-scheme: dark;
-
-  --bg: #070709;
-  --bg-2: #0D0D11;
-  --surface: #121217;
-  --surface-2: #18181F;
-  --surface-3: #22222B;
-  --surface-4: #2B2B36;
-  --line: rgba(255, 255, 255, 0.08);
-  --line-2: rgba(255, 255, 255, 0.14);
-
-  --ink: #F5F4F0;
-  --ink-2: #B6B4AC;
-  --ink-3: #86847E;
-  --ink-4: #4E4D49;
-
-  /* Calm stage, Allo Pop colours spent only where something is alive. */
-  --accent: #F5F4F0;
-  --accent-2: #FFFFFF;
-  --accent-ink: #070709;
-
-  --pop-pink: #FF5FA8;
-  --pop-orange: #FF9A2E;
-  --pop-yellow: #FFD93D;
-  --pop-green: #8BEA3A;
-  --pop-cyan: #45D7FF;
-  --pop-peach: #FFC9A8;
-  --pop-ink: #1B0F45;
-
-  --rec: #FF4D4F;
-  --rec-ink: #FFFFFF;
-
-  --key: #1D1D24;
-  --key-hover: #25252E;
-  --key-edge: #08080B;
-
-  --font-ui: "Allo Friendly", "Allo Fallback", "Segoe UI", system-ui, -apple-system, sans-serif;
-  --font-display: "Allo", "Allo Friendly", "Allo Fallback", "Segoe UI", system-ui, sans-serif;
-
-  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
-  --spring: cubic-bezier(0.34, 1.4, 0.64, 1);
-
-  --gutter: 28px;
-  --maxw: 1240px;
-  --radius: 18px;
-}
-
-/* --------------------------------------------------------------------------
-   Base
-   -------------------------------------------------------------------------- */
-*,
-*::before,
-*::after { box-sizing: border-box; }
-
-html, body { margin: 0; padding: 0; }
-
-[hidden] { display: none !important; }
-.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-
-body {
-  min-height: 100vh;
-  min-height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg);
-  color: var(--ink);
-  font-family: var(--font-ui);
-  font-size: 14px;
-  font-weight: 420;
-  line-height: 1.45;
-  -webkit-font-smoothing: antialiased;
-  -webkit-tap-highlight-color: transparent;
-  overflow-x: hidden;
-  overflow-x: clip;
-}
-
-body.gate-open,
-body.modal-open,
-body.is-app-loading { overflow: hidden; }
-
-button, input { font: inherit; color: inherit; }
-button { cursor: pointer; }
-a { color: var(--ink); }
-
-kbd {
-  display: inline-block;
-  min-width: 20px;
-  padding: 1px 6px;
-  border-radius: 6px;
-  background: var(--surface-3);
-  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.4);
-  color: var(--ink-2);
-  font: 500 11.5px/1.5 var(--font-ui);
-  text-align: center;
-}
-
-.ico {
-  width: 18px;
-  height: 18px;
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.9;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-:focus-visible {
-  outline: 2px solid rgba(245, 244, 240, 0.55);
-  outline-offset: 2px;
-}
-
 .topbar, .stage, .footer { position: relative; z-index: 1; }
 .topbar { z-index: 20; }
 
@@ -2105,33 +1934,6 @@ body.is-recording::before {
   .menu { position: fixed; top: 64px; right: 12px; left: auto; }
 }
 
-/* --------------------------------------------------------------------------
-   Tooltips — the toast's light pill, small.
-   -------------------------------------------------------------------------- */
-.tip {
-  position: fixed;
-  left: 0;
-  top: 0;
-  z-index: 200;
-  width: max-content;
-  max-width: 260px;
-  padding: 6px 10px;
-  border-radius: 9px;
-  background: var(--ink);
-  color: var(--bg);
-  font-size: 12.5px;
-  font-weight: 520;
-  line-height: 1.35;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-  pointer-events: none;
-  opacity: 0;
-  transform: translateY(3px);
-  transition: opacity 0.12s var(--ease), transform 0.16s var(--ease);
-}
-
-.tip.is-below { transform: translateY(-3px); }
-.tip.is-shown { opacity: 1; transform: none; }
-
 /* Top-bar sign-in */
 .signin-btn { gap: 9px; padding: 0 14px 0 11px; }
 .signin-btn .g-logo { display: none; }
@@ -2292,14 +2094,6 @@ body.is-recording::before {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
-  }
-  .btn:hover, .btn:active { transform: none !important; }
-}
 
 .footer a, .l-foot a { color: var(--ink-3); text-underline-offset: 3px; }
 .footer a:hover, .l-foot a:hover { color: var(--ink); }
@@ -2359,70 +2153,6 @@ body[data-source="sc"] #player0 { visibility: hidden; }
   .rec-group > .btn { padding: 0 8px; gap: 5px; font-size: 12.5px; }
 }
 
-
-/* ==========================================================================
-   samppl wordmark, Allo Pop style: chunky rounded Allo letters, each its own
-   colour, a thick ink outline and a little drop, gently tilted. On hover it
-   glitches for a moment (pink/ultramarine misprint), like the poster type.
-   ========================================================================== */
-.brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 0;
-  color: var(--ink);
-  text-decoration: none;
-  user-select: none;
-}
-.brand-pop {
-  display: inline-flex;
-  align-items: baseline;
-  font-family: var(--font-display);
-  font-variation-settings: "wght" 900, "ROND" 100, "opsz" 32;
-  font-size: 28px;
-  line-height: 1;
-  letter-spacing: -0.01em;
-  user-select: none;
-  /* an ultramarine sticker edge around the whole word, so the ink outline
-     still reads on the near-black page */
-  filter: drop-shadow(0.06em 0 0 #4A35FF) drop-shadow(-0.06em 0 0 #4A35FF) drop-shadow(0 0.06em 0 #4A35FF) drop-shadow(0 -0.06em 0 #4A35FF);
-}
-.brand-pop i {
-  --r: 0deg;
-  --y: 0em;
-  display: inline-block;
-  margin-left: -0.04em;
-  font-style: normal;
-  -webkit-text-stroke: 0.2em #1B0F45;
-  paint-order: stroke fill;
-  text-shadow: 0 0.09em 0 #1B0F45;
-  transform: translateY(var(--y)) rotate(var(--r));
-  transition: transform 0.25s var(--spring);
-}
-.brand-pop i:nth-child(1) { color: #FF5FA8; --r: -6deg; }
-.brand-pop i:nth-child(2) { color: #FF9A2E; --r: 4deg;  --y: -0.06em; }
-.brand-pop i:nth-child(3) { color: #FFD93D; --r: -3deg; }
-.brand-pop i:nth-child(4) { color: #8BEA3A; --r: 5deg;  --y: -0.04em; }
-.brand-pop i:nth-child(5) { color: #45D7FF; --r: -4deg; }
-.brand-pop i:nth-child(6) { color: #FFC9A8; --r: 6deg;  --y: -0.05em; }
-.brand-sm .brand-pop { font-size: 23px; }
-.topbar .brand-pop { font-size: 24px; }
-
-.brand { cursor: default; touch-action: manipulation; }
-a.brand { cursor: pointer; }
-/* set by bindBrandPop() in app.js on hover-in / tap, so it always replays */
-.brand.is-pop .brand-pop i { animation: pop-glitch 0.42s steps(3) 1; }
-.brand.is-pop .brand-pop i:nth-child(even) { animation-delay: 0.05s; }
-
-@keyframes pop-glitch {
-  0%   { transform: translate(0.05em, var(--y)) rotate(var(--r)); text-shadow: -0.07em 0 0 #FF375F, 0.07em 0 0 #4A35FF, 0 0.09em 0 #1B0F45; }
-  33%  { transform: translate(-0.06em, calc(var(--y) - 0.05em)) rotate(calc(var(--r) * -1)); text-shadow: 0.08em 0 0 #FF375F, -0.06em 0 0 #4A35FF, 0 0.09em 0 #1B0F45; }
-  66%  { transform: translate(0.03em, calc(var(--y) + 0.03em)) rotate(var(--r)); text-shadow: -0.04em 0 0 #FF375F, 0.05em 0 0 #4A35FF, 0 0.09em 0 #1B0F45; }
-  100% { transform: translateY(var(--y)) rotate(var(--r)); text-shadow: 0 0.09em 0 #1B0F45; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .brand-pop i { animation: none !important; }
-}
 
 /* --------------------------------------------------------------------------
    Full-screen samppl logo loader (initial load, song switch, shuffle)
@@ -2638,27 +2368,6 @@ body[data-source="au"] #captureBtn { display: none; }
 /* Once the first-visit key tip is done it gives its room back to the pill. */
 html:not([data-site="landing"]) .hint.is-done { display: none; }
 
-/* The dock: three stickers right under the keys (in the page flow, so they
-   can never sit on top of a key): My samppls (cyan) · the mic (pink, the
-   hero) · Upload (yellow), each with the logo's ink outline and drop.
-   Every item is a column whose first row is --row tall, so the three labels
-   share one baseline. fitBoard() in app.js trims key height so keys + dock
-   fit on one screen whenever that's possible. */
-.mic-dock {
-  --row: 74px;
-  position: relative;
-  z-index: 5;
-  width: max-content;
-  max-width: 100%;
-  margin: 20px auto 14px;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 30px;
-}
-html[data-site="landing"] .mic-dock,
-body.gate-open .mic-dock { display: none; }
-
 .dock-side {
   display: grid;
   grid-template-rows: var(--row) auto;
@@ -2682,51 +2391,14 @@ body.gate-open .mic-dock { display: none; }
   box-shadow: 0 0 0 3px var(--pop-ink), 0 3px 0 3px var(--pop-ink);
   transition: transform 0.2s var(--spring), box-shadow 0.2s var(--ease);
 }
-#fileBtn .dock-ico { --pop: var(--pop-yellow); }
 .dock-ico .ico { width: 23px; height: 23px; stroke-width: 2.3; }
 @media (hover: hover) {
   .dock-side:hover { color: var(--ink); }
   .dock-side:hover .dock-ico { transform: translateY(-2px) rotate(-5deg); box-shadow: 0 0 0 3px var(--pop-ink), 0 5px 0 3px var(--pop-ink); }
-  #fileBtn:hover .dock-ico { transform: translateY(-2px) rotate(5deg); }
 }
 .dock-side:active .dock-ico { transform: translateY(2px); box-shadow: 0 0 0 3px var(--pop-ink), 0 1px 0 3px var(--pop-ink); }
 .dock-side:focus-visible { outline: none; }
 .dock-side:focus-visible .dock-ico { outline: 2px solid var(--pop); outline-offset: 5px; }
-.dock-count {
-  position: absolute; top: -7px; right: -9px;
-  min-width: 21px; height: 21px; padding: 0 5px; border-radius: 11px;
-  display: grid; place-items: center;
-  background: var(--pop-pink); color: var(--pop-ink);
-  font: 800 11px/1 var(--font-ui); font-style: normal; font-feature-settings: "tnum" 1;
-  box-shadow: 0 0 0 2.5px var(--pop-ink);
-}
-.dock-count[hidden] { display: none; }
-/* My samppls lives in the dock now; the top bar keeps search, Share and Sign in. */
-html:not([data-site="landing"]) #beatsBtn { display: none; }
-
-/* First visit: one calm line naming all three ways in, above the dock. */
-.coach {
-  position: absolute; left: 50%; bottom: calc(100% + 12px);
-  width: max-content; max-width: min(420px, calc(100vw - 32px));
-  display: flex; align-items: center; gap: 10px;
-  padding: 11px 8px 11px 15px; border-radius: 14px;
-  background: var(--surface-3); color: var(--ink-2);
-  box-shadow: inset 0 0 0 1px var(--line-2), 0 14px 34px rgba(0, 0, 0, 0.55);
-  font-size: 13px; line-height: 1.4;
-  opacity: 0; transform: translate(-50%, 8px);
-  transition: opacity 0.22s var(--ease), transform 0.22s var(--ease);
-}
-.coach[hidden] { display: none; }
-.coach b { color: var(--ink); font-weight: 650; }
-.coach.is-shown { opacity: 1; transform: translate(-50%, 0); }
-.coach::after {
-  content: ""; position: absolute; left: 50%; top: 100%; margin-left: -7px;
-  border: 7px solid transparent; border-top-color: var(--surface-3);
-}
-.coach-x { flex: none; width: 28px; height: 28px; border: 0; border-radius: 8px; background: none; color: var(--ink-3); display: grid; place-items: center; cursor: pointer; }
-.coach-x:hover { background: var(--surface-4); color: var(--ink); }
-.coach-x .ico { width: 16px; height: 16px; }
-
 /* Layer: only for recorded / uploaded sounds. */
 .take-layer { display: none; }
 body[data-source="au"] .take-layer { display: inline-flex; }
@@ -2737,12 +2409,6 @@ body[data-source="au"] .take-layer { display: inline-flex; }
   content: ""; position: absolute; left: 0; bottom: -5px; height: 2px; border-radius: 2px;
   width: calc(var(--loop-p, 0) * 100%); background: var(--pop-yellow);
 }
-.mic-dock[data-mode="rec"] .dock-side,
-.mic-dock[data-mode="locked"] .dock-side,
-.mic-dock[data-mode="starting"] .dock-side { opacity: 0; transform: translateY(6px); pointer-events: none; }
-.dock-side { transition: opacity 0.2s var(--ease), transform 0.2s var(--ease); }
-
-.mic-wrap { position: relative; display: grid; grid-template-rows: var(--row) auto; justify-items: center; align-items: center; row-gap: 9px; }
 .mic-btn {
   --size: var(--row, 74px);
   position: relative;
@@ -2759,82 +2425,6 @@ body[data-source="au"] .take-layer { display: inline-flex; }
 .mic-btn:hover { background: #FF77B6; }
 .mic-btn:active { transform: translateY(2px) scale(0.97); }
 .mic-ico { width: 29px; height: 29px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-.mic-stop { display: none; width: 22px; height: 22px; border-radius: 6px; background: var(--rec-ink); }
-.mic-btn::before {
-  /* time ring: fills as the 30 s run out */
-  content: ""; position: absolute; inset: -11px; border-radius: 50%;
-  background: conic-gradient(var(--rec) calc(var(--rec-p, 0) * 360deg), rgba(255, 255, 255, 0.1) 0);
-  -webkit-mask: radial-gradient(circle, transparent calc(50% - 3px), #000 calc(50% - 2.5px));
-  mask: radial-gradient(circle, transparent calc(50% - 3px), #000 calc(50% - 2.5px));
-  opacity: 0; transition: opacity 0.2s var(--ease);
-}
-.mic-dock[data-mode="rec"] .mic-btn,
-.mic-dock[data-mode="locked"] .mic-btn,
-.mic-dock[data-mode="starting"] .mic-btn {
-  background: var(--rec);
-  color: var(--rec-ink);
-  transform: scale(calc(1.08 + var(--lvl, 0) * 0.14));
-  transition: transform 0.08s linear, background 0.18s var(--ease);
-}
-.mic-dock[data-mode="rec"] .mic-btn::before,
-.mic-dock[data-mode="locked"] .mic-btn::before { opacity: 1; }
-.mic-dock[data-mode="locked"] .mic-ico { display: none; }
-.mic-dock[data-mode="locked"] .mic-stop { display: block; }
-
-.mic-lock {
-  position: absolute; left: 50%; bottom: calc(100% + 14px);
-  width: 38px; height: 54px; border-radius: 20px;
-  display: grid; place-items: start center; padding-top: 9px;
-  background: rgba(34, 34, 43, 0.95); color: var(--ink-2);
-  box-shadow: inset 0 0 0 1px var(--line-2), 0 10px 26px rgba(0, 0, 0, 0.5);
-  opacity: 0; transform: translate(-50%, 10px); pointer-events: none;
-  transition: opacity 0.18s var(--ease), transform 0.18s var(--ease);
-}
-.mic-lock .ico { width: 18px; height: 18px; }
-.mic-lock::after {
-  content: ""; position: absolute; left: 50%; bottom: 8px; width: 2px; height: 12px; margin-left: -1px;
-  border-radius: 2px; background: var(--ink-3);
-}
-.mic-dock[data-mode="rec"] .mic-lock {
-  opacity: 1;
-  transform: translate(-50%, calc(var(--lift, 0) * -22px));
-  color: color-mix(in srgb, var(--ink-2), var(--pop-yellow) calc(var(--lift, 0) * 100%));
-}
-/* Idle: "Sample" under the mic, like the other labels. While recording the
-   side stickers fade out and the timer takes the left slot. */
-.mic-cap {
-  position: absolute; right: calc(100% + 16px); top: calc(var(--row) / 2); transform: translateY(-50%);
-  color: var(--ink-3); font-size: 13px; font-weight: 600; white-space: pre; text-align: right; line-height: 1.3;
-  font-feature-settings: "tnum" 1;
-  pointer-events: none;
-}
-.mic-dock[data-mode="idle"] .mic-cap {
-  position: static; transform: none;
-  color: var(--ink); font: 700 12.5px/1 var(--font-ui); letter-spacing: 0.005em;
-}
-.mic-dock[data-mode="rec"] .mic-cap,
-.mic-dock[data-mode="locked"] .mic-cap { color: var(--ink); }
-
-@media (max-width: 560px) {
-  .mic-dock { --row: 70px; gap: 28px; margin: 18px auto 12px; }
-  .mic-cap { font-size: 12px; right: calc(100% + 12px); }
-}
-/* Narrow key column (16 keys beside the player, small phones): smaller stickers. */
-@container deck (max-width: 336px) {
-  .mic-dock { --row: 64px; gap: 18px; }
-  .dock-side { row-gap: 8px; font-size: 12px; }
-  .dock-ico { width: 46px; height: 46px; }
-  .dock-ico .ico { width: 21px; height: 21px; }
-  .mic-dock[data-mode="idle"] .mic-cap { font-size: 12px; }
-  .mic-cap { font-size: 11.5px; right: calc(100% + 8px); }
-}
-/* the mic's time ring and level bounce must not be clipped by the bar */
-.mic-dock { overflow: visible; }
-@media (prefers-reduced-motion: reduce) {
-  .mic-dock[data-mode="rec"] .mic-btn { transform: none; }
-}
-
-
 
 /* ==========================================================================
    Empty start + keys that show their own loading
@@ -2930,8 +2520,6 @@ body[data-source="none"] .info-empty {
 
 /* Nothing to play yet: the dock waits (it comes back while recording),
    the key position lines hide, and the take tools rest. */
-body[data-source="none"] .mic-dock { display: none; }
-body[data-source="none"].is-mic-rec .mic-dock { display: flex; }
 body[data-source="none"] .pad-pos { opacity: 0; }
 body[data-source="none"] #shuffleBtn,
 body[data-source="none"] #saveKeys,
@@ -3144,71 +2732,11 @@ body.is-mic-rec .src-bar { display: none !important; }
   .board.is-hinting .pad { animation: none !important; }
 }
 
-/* ---------- record row: shrink to fit instead of wrapping ----------
-   app.js (fitRecRow) raises data-fit one step at a time after a take appears,
-   only until the deck bar is no taller than it was without the take, so the
-   keys never jump. 1: Shuffle + Save keys as icons · 2: Layer as an icon ·
-   3: "Play samppl" shows just ▶ and the length · 4: Record as just its dot. */
-.deck .rec-group[data-fit] .take { flex: 0 1 auto; width: auto; min-width: 0; }
-.deck .rec-group[data-fit] #takePlay { flex: 0 1 auto; }
-.deck .rec-group[data-fit] :is(#shuffleBtn, #saveKeys) span { display: none; }
-.deck .rec-group[data-fit] :is(#shuffleBtn, #saveKeys) { flex: none; min-width: 0; width: 38px; padding: 0; justify-content: center; }
-.deck .rec-group:is([data-fit="2"], [data-fit="3"], [data-fit="4"]) #takeLayerLabel { display: none; }
-.deck .rec-group:is([data-fit="2"], [data-fit="3"], [data-fit="4"]) #takeLayer { width: 38px; padding: 0; justify-content: center; }
-.deck .rec-group:is([data-fit="3"], [data-fit="4"]) #takePlayLabel { display: none; }
-.deck .rec-group:is([data-fit="3"], [data-fit="4"]) #takePlay { padding: 0 11px; gap: 6px; }
-.deck .rec-group[data-fit="4"] #recLabel { display: none; }
-.deck .rec-group[data-fit="4"] #recBtn { flex: none; min-width: 0; width: 38px; padding: 0; justify-content: center; }
-.deck .rec-group[data-fit="4"] .rec-dot { margin: 0; }
-.deck .rec-group[data-fit="4"] .take,
-.deck .rec-group[data-fit="4"] #takePlay { flex: 1 1 auto; }
-
-/* ---------- right card: Key map | Layers tabs + the layers piano roll ---------- */
-.info-tabs {
-  display: inline-flex; gap: 2px; padding: 2px; border-radius: 9px; margin: -2px 0;  /* same 24px row as the "Key map" label */
-  background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line);
-}
-.info-tabs[hidden] { display: none; }
-.info-tab {
-  display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px;
-  border: 0; border-radius: 7px; background: transparent; color: var(--ink-3);
-  font: 600 12px/1 var(--font-ui); cursor: pointer; transition: background 0.15s var(--ease), color 0.15s var(--ease);
-}
-.info-tab:hover { color: var(--ink); }
-.info-tab[aria-selected="true"] { background: var(--surface-4); color: var(--ink); }
-.info-tab:focus-visible { outline: 2px solid var(--pop-yellow); outline-offset: 1px; }
-.tab-count {
-  min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; display: inline-grid; place-items: center;
-  background: var(--pop-pink); color: var(--pop-ink); font: 700 10.5px/1 var(--font-ui); font-feature-settings: "tnum" 1;
-}
-.timeline.has-tabs .tl-caption { display: none; }
-.timeline.show-layers .tl-reset { display: none; }
-/* Where the card can grow without moving anything (phones, where it comes
-   last; wide 16-key layouts, where it has its own column) the Layers view
-   simply replaces the key map. */
-.info.show-layers:not(.ly-overlay) .timeline > :is(.src-tabs, .tl-map),
-.info.show-layers:not(.ly-overlay) .editor { display: none !important; }
-/* Elsewhere the card's height sets where the keys start, so the key map keeps
-   its room (just invisible) and Layers is drawn over exactly that room. */
-.info { --ly-overlay: 0; }
-@media (min-width: 861px) { body[data-layout="36"] .info { --ly-overlay: 1; } }
-@media (min-width: 861px) and (max-width: 1020px) { body[data-layout="16"] .info { --ly-overlay: 1; } }
-.info.ly-overlay { position: relative; }
-.info.ly-overlay.show-layers .timeline > :is(.src-tabs, .tl-map),
-.info.ly-overlay.show-layers .editor { visibility: hidden; pointer-events: none; }
-.info.ly-overlay .layers { position: absolute; left: 18px; right: 18px; top: var(--ly-top, 64px); bottom: 14px; z-index: 2; }
-.info.ly-overlay .ly-body { height: 100%; }
-.info.ly-overlay .ly-roll { flex: 1; max-height: none; }
-
 .layers { display: flex; flex-direction: column; min-height: 0; }
 .layers[hidden] { display: none; }
 .ly-body { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 
 .ly-list { display: flex; flex-direction: column; gap: 6px; }
-.ly-chip {
-  display: inline-flex; align-items: center; height: 28px; padding-right: 2px; border-radius: 9px;
-  background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--line-2);
-}
 .ly-pick {
   display: inline-flex; align-items: center; gap: 6px; height: 100%; padding: 0 6px 0 10px;
   border: 0; border-radius: 8px; background: transparent; color: var(--ink);
@@ -3225,11 +2753,6 @@ body.is-mic-rec .src-bar { display: none !important; }
 .ly-ico:hover { background: var(--surface-4); color: var(--ink); }
 .ly-del:hover { color: var(--pop-pink); }
 .ly-ico:focus-visible, .ly-pick:focus-visible { outline: 2px solid var(--pop-yellow); outline-offset: -2px; }
-.ly-chip.is-muted .ly-name, .ly-chip.is-muted .ly-n { color: var(--ink-3); text-decoration: line-through; }
-.ly-chip.is-muted .ly-dot { opacity: 0.35; }
-.ly-chip.is-live { box-shadow: inset 0 0 0 1px var(--c); }
-.ly-chip.is-live .ly-dot { animation: ly-live 1s ease-in-out infinite; }
-.ly-chip.is-live .ly-n { color: var(--pop-pink); }
 @keyframes ly-live { 50% { opacity: 0.3; } }
 
 .ly-roll {
@@ -3291,24 +2814,6 @@ body[data-layout="16"] .pad-name { left: 15px; bottom: 14px; font-size: 13px; }
   body[data-layout="36"] .pad.has-name .pad-pos { display: block; }
   /* Short phone keycaps: the name sits small under the letter, not over it. */
   body[data-layout="16"] .pad-name { left: 9px; right: 4px; bottom: 6px; font-size: 10.5px; }
-}
-
-/* ---------- beginner first: advanced deck controls behind "More" ---------- */
-body.is-simple .opt-adv,
-body.is-simple .adv { display: none !important; }
-.more-btn {
-  display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 11px;
-  border: 0; border-radius: 10px; background: transparent; color: var(--ink-3);
-  box-shadow: inset 0 0 0 1px var(--line); font: 600 12.5px/1 var(--font-ui); cursor: pointer;
-  transition: color 0.15s var(--ease), background 0.15s var(--ease);
-}
-.more-btn .ico { width: 15px; height: 15px; }
-.more-btn:hover { color: var(--ink); background: var(--surface-2); }
-.more-btn[aria-expanded="true"] { color: var(--ink); background: var(--surface-2); }
-.more-btn:focus-visible { outline: 2px solid var(--pop-yellow); outline-offset: 1px; }
-@media (max-width: 560px) {
-  .more-btn { height: 30px; padding: 0 8px; border-radius: 10px; }
-  .more-btn span { display: none; }
 }
 
 /* ---------- Share menu (link · video · MIDI) ---------- */
@@ -3413,14 +2918,12 @@ body[data-layout="16"] .pad.has-src .pad-fx { right: 28px; }
    Colour = lane, lit only while it matters. One peach sticker with the
    ultramarine edge marks the moment a loop becomes a song. */
 .ly-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.ly-chip.is-sel { box-shadow: inset 0 0 0 1.5px var(--c); }
 .ly-pat {
   min-width: 22px; height: 22px; margin: 0 2px; padding: 0 5px; border: 0; border-radius: 6px;
   background: var(--surface-4); color: var(--ink-2); font: 700 11.5px/1 var(--font-ui); cursor: pointer;
 }
 .ly-pat:hover { color: var(--ink); }
 .ly-pat.is-on { background: color-mix(in srgb, var(--c) 70%, #202027); color: var(--pop-ink); }
-.ly-chip.ly-drums .ly-pick { padding-right: 8px; }
 .ly-add, .ly-keep, .ly-songrec, .ly-tool, .ly-make, .ly-songplay, .ly-sec-n, .ly-ent-n {
   height: 28px; padding: 0 10px; border: 0; border-radius: 8px; cursor: pointer;
   font: 600 12px/1 var(--font-ui); white-space: nowrap;
@@ -3591,11 +3094,8 @@ body[data-layout="16"] .pad.has-src .pad-fx { right: 28px; }
   .info { padding: 12px 16px 10px; gap: 8px; }
   .np-sub { margin-top: 2px; }
   .tl-top { min-height: 20px; margin-bottom: 4px; }
-  .tl-top:not(:has(.info-tabs:not([hidden]))) .tl-caption { display: none; }
-  .tl-top:not(:has(.info-tabs:not([hidden]), .tl-actions > :not([hidden]))) { display: none; }
   .tl-track { min-height: 46px; }
   .editor { padding-top: 8px; }
-  .mic-dock { margin-top: 14px; }
 }
 
 /* ==========================================================================
@@ -3697,7 +3197,6 @@ body.map-docked .src-bar {
 
 /* The wave is the tool now, so it takes the wide column and the card the narrow one. */
 body.map-docked .timeline .tl-caption { display: none; }
-body.map-docked .tl-top:not(:has(.info-tabs:not([hidden]), .tl-actions > :not([hidden]))) { display: none; }
 @media (min-width: 861px) {
   body.map-docked[data-layout="36"] .stage { grid-template-columns: minmax(0, 1.9fr) minmax(320px, 1fr); }
   body.map-docked[data-layout="36"] .player-frame { min-height: clamp(236px, calc(100vh - 470px), 320px); }

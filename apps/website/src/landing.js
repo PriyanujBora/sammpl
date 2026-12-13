@@ -1,6 +1,7 @@
+import './preview.js'
 /* ==========================================================================
    samppl Landing Interactivity
-   Runs cleanly alongside app.js without modifying any app behavior.
+   The playable preview initializes before these visual effects.
    ========================================================================== */
 (function () {
   'use strict';
@@ -44,6 +45,12 @@
     }
     return actx;
   }
+
+  // Unlock Web Audio during the real tap, before the async player loads.
+  const playDemo = document.getElementById('demoPlay');
+  function unlockDemo() { if (playDemo) playDemo.audioContext = getAudio(); }
+  playDemo?.addEventListener('click', unlockDemo, { capture: true });
+  document.getElementById('hearLink')?.addEventListener('click', unlockDemo);
 
   function playChord(freqs, dur, gainPeak, filterHz) {
     var ctx = getAudio();
@@ -584,7 +591,7 @@
 })();
 
 /* On the landing page itself (samppl.space), Sign in is always offered; it
-   opens the app's sign-in. In the combined local page, app.js decides. */
+   opens the app's sign-in. */
 (function () {
   var btn = document.getElementById('landingSignIn');
   if (!btn) return;

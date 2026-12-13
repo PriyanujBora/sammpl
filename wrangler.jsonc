@@ -1,5 +1,5 @@
 {
-  // YT-KEYS on Cloudflare: the Worker serves the site from ./public and
+  // samppl on Cloudflare: the Worker serves Astro and Vite from ./dist and
   // answers /api/* (accounts + saved beats) backed by a D1 database.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "ytkeys",
@@ -7,16 +7,16 @@
   "compatibility_date": "2026-01-01",
   "build": {
     "command": "node scripts/build.mjs",
-    "watch_dir": "worker"
+    "watch_dir": ["apps/studio/src", "apps/studio/index.html", "apps/studio/vite.config.ts", "apps/website/src", "apps/website/astro.config.mjs", "packages", "public", "scripts"]
   },
   "assets": {
-    "directory": "./public",
+    "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "none",
     // The Worker sees the page itself (to mark it as landing vs app and to
     // redirect www / workers.dev), the API and share links. Everything else
     // (css, js, fonts, privacy page) is served straight from the files.
-    "run_worker_first": ["/", "/index.html", "/api/*", "/b/*"]
+    "run_worker_first": ["/", "/index.html", "/api/*", "/b/*", "/share-target", "/studio", "/studio/", "/studio/index.html"]
   },
   "d1_databases": [
     {

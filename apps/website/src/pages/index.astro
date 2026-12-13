@@ -1,0 +1,53 @@
+---
+import '@samppl/ui/src/base.css'
+import '@samppl/ui/src/landing.css'
+import Hero from '../components/Hero.astro'
+import Demo from '../components/Demo.astro'
+import Features from '../components/Features.astro'
+import Footer from '../components/Footer.astro'
+const entry = process.env.STUDIO_ENTRY
+---
+<!DOCTYPE html>
+<html lang="en" data-site="landing" data-app-url="https://app.samppl.space/" data-studio={entry} data-studio-style={process.env.STUDIO_STYLE}>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>samppl — Easy Online Music Sampler</title>
+  <meta name="description" content="Turn any song into a playable keyboard sampler right in your browser. Chop moments, hold keys to play, record a beat, and share a link — free, nothing to install.">
+  <meta name="theme-color" content="#070709">
+  <link rel="canonical" href="https://samppl.space/">
+  <meta property="og:site_name" content="samppl">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://samppl.space/">
+  <meta property="og:title" content="samppl — Easy Online Music Sampler">
+  <meta property="og:description" content="Turn any song into a playable keyboard sampler right in your browser. Chop moments, record beats, and share a link in seconds.">
+  <meta property="og:image" content="https://samppl.space/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="samppl — easy online keyboard music sampler">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="samppl — Easy Online Music Sampler">
+  <meta name="twitter:description" content="Turn any song into a playable keyboard sampler right in your browser. Chop moments, record beats, and share a link in seconds.">
+  <meta name="twitter:image" content="https://samppl.space/og.png">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="preload" href="/fonts/AlloVariableFriendly-core.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/AlloVariable-core.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preconnect" href="https://i.ytimg.com">
+  <script is:inline type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"samppl","alternateName":"samppl easy online music sampler","url":"https://samppl.space/"},{"@type":"WebApplication","name":"samppl","url":"https://app.samppl.space/","applicationCategory":"MultimediaApplication","applicationSubCategory":"Music Sampler","operatingSystem":"Web, Desktop, iOS, Android","browserRequirements":"Requires JavaScript","isAccessibleForFree":true,"image":"https://samppl.space/og.png","description":"Easy free online music sampler that turns any song into a playable keyboard instrument right in your browser.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"featureList":["Turn any song into a playable 16-pad or 36-key keyboard sampler","Hold keys to play slices and chop moments in your browser","Built-in BPM metronome with tap tempo","Record beats and share short links","Free to use with nothing to install"]}]}</script>
+</head>
+<body class="gate-open" data-layout="36">
+  <script is:inline>if(matchMedia('(hover:none) and (pointer:coarse)').matches||innerWidth<=760)document.body.dataset.layout='16'</script>
+  <div class="gate" id="gate">
+    <div class="landing">
+      <div class="l-backdrop-grid" aria-hidden="true"></div>
+      <Hero />
+      <Demo />
+      <Features />
+      <Footer />
+    </div>
+  </div>
+  <script src="../landing.js"></script>
+</body>
+</html>

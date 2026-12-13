@@ -1,0 +1,164 @@
+@import '@samppl/design-tokens/index.css';
+/* --------------------------------------------------------------------------
+   Base
+   -------------------------------------------------------------------------- */
+*,
+*::before,
+*::after { box-sizing: border-box; }
+
+html, body { margin: 0; padding: 0; }
+
+[hidden] { display: none !important; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+body {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 420;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overflow-x: hidden;
+  overflow-x: clip;
+}
+
+body.gate-open,
+body.modal-open,
+body.is-app-loading { overflow: hidden; }
+
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: var(--ink); }
+
+kbd {
+  display: inline-block;
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--surface-3);
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.4);
+  color: var(--ink-2);
+  font: 500 11.5px/1.5 var(--font-ui);
+  text-align: center;
+}
+
+.ico {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+:focus-visible {
+  outline: 2px solid rgba(245, 244, 240, 0.55);
+  outline-offset: 2px;
+}
+
+/* --------------------------------------------------------------------------
+   Tooltips — the toast's light pill, small.
+   -------------------------------------------------------------------------- */
+.tip {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 200;
+  width: max-content;
+  max-width: 260px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 12.5px;
+  font-weight: 520;
+  line-height: 1.35;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(3px);
+  transition: opacity 0.12s var(--ease), transform 0.16s var(--ease);
+}
+
+.tip.is-below { transform: translateY(-3px); }
+.tip.is-shown { opacity: 1; transform: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+  .btn:hover, .btn:active { transform: none !important; }
+}
+/* ==========================================================================
+   samppl wordmark, Allo Pop style: chunky rounded Allo letters, each its own
+   colour, a thick ink outline and a little drop, gently tilted. On hover it
+   glitches for a moment (pink/ultramarine misprint), like the poster type.
+   ========================================================================== */
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  color: var(--ink);
+  text-decoration: none;
+  user-select: none;
+}
+.brand-pop {
+  display: inline-flex;
+  align-items: baseline;
+  font-family: var(--font-display);
+  font-variation-settings: "wght" 900, "ROND" 100, "opsz" 32;
+  font-size: 28px;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  user-select: none;
+  /* an ultramarine sticker edge around the whole word, so the ink outline
+     still reads on the near-black page */
+  filter: drop-shadow(0.06em 0 0 #4A35FF) drop-shadow(-0.06em 0 0 #4A35FF) drop-shadow(0 0.06em 0 #4A35FF) drop-shadow(0 -0.06em 0 #4A35FF);
+}
+.brand-pop i {
+  --r: 0deg;
+  --y: 0em;
+  display: inline-block;
+  margin-left: -0.04em;
+  font-style: normal;
+  -webkit-text-stroke: 0.2em #1B0F45;
+  paint-order: stroke fill;
+  text-shadow: 0 0.09em 0 #1B0F45;
+  transform: translateY(var(--y)) rotate(var(--r));
+  transition: transform 0.25s var(--spring);
+}
+.brand-pop i:nth-child(1) { color: #FF5FA8; --r: -6deg; }
+.brand-pop i:nth-child(2) { color: #FF9A2E; --r: 4deg;  --y: -0.06em; }
+.brand-pop i:nth-child(3) { color: #FFD93D; --r: -3deg; }
+.brand-pop i:nth-child(4) { color: #8BEA3A; --r: 5deg;  --y: -0.04em; }
+.brand-pop i:nth-child(5) { color: #45D7FF; --r: -4deg; }
+.brand-pop i:nth-child(6) { color: #FFC9A8; --r: 6deg;  --y: -0.05em; }
+.brand-sm .brand-pop { font-size: 23px; }
+.topbar .brand-pop { font-size: 24px; }
+
+.brand { cursor: default; touch-action: manipulation; }
+a.brand { cursor: pointer; }
+/* set by bindBrandPop()  on hover-in / tap, so it always replays */
+.brand.is-pop .brand-pop i { animation: pop-glitch 0.42s steps(3) 1; }
+.brand.is-pop .brand-pop i:nth-child(even) { animation-delay: 0.05s; }
+
+@keyframes pop-glitch {
+  0%   { transform: translate(0.05em, var(--y)) rotate(var(--r)); text-shadow: -0.07em 0 0 #FF375F, 0.07em 0 0 #4A35FF, 0 0.09em 0 #1B0F45; }
+  33%  { transform: translate(-0.06em, calc(var(--y) - 0.05em)) rotate(calc(var(--r) * -1)); text-shadow: 0.08em 0 0 #FF375F, -0.06em 0 0 #4A35FF, 0 0.09em 0 #1B0F45; }
+  66%  { transform: translate(0.03em, calc(var(--y) + 0.03em)) rotate(var(--r)); text-shadow: -0.04em 0 0 #FF375F, 0.05em 0 0 #4A35FF, 0 0.09em 0 #1B0F45; }
+  100% { transform: translateY(var(--y)) rotate(var(--r)); text-shadow: 0 0.09em 0 #1B0F45; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brand-pop i { animation: none !important; }
+}

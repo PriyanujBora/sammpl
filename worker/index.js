@@ -35,7 +35,6 @@
    State-changing requests must come from this site (Origin check +
    SameSite=Lax cookies). */
 
-import { ASSETS_MAP } from './assets.js';
 import { dayKey, dailyNumber, trackFor, themeFor } from './daily.js';
 
 const SESSION_COOKIE = 'ytk_session';
@@ -68,15 +67,12 @@ const DAILY_MAX_TOKENS = 400;
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    // Safety switch: YT_VOICES ("1".."5") caps how many YouTube players a
-    // page may run. "1" plays every key on the one visible player only.
-    ytVoicesCap = /^[1-5]$/.test(String(env.YT_VOICES || "")) ? String(env.YT_VOICES) : "";
     const routed = await routeByHost(request, env, url);
     if (routed) return routed;
     const shareMatch = url.pathname.match(/^\/b\/([A-Za-z0-9]{6,16})\/?$/);
     if (shareMatch && (request.method === 'GET' || request.method === 'HEAD')) {
       try { return await sharePage(request, env, url, shareMatch[1], ctx); }
-      catch (err) { console.error('share page error', err && err.stack ? err.stack : err); return env.ASSETS.fetch(new Request(new URL('/', url), request)); }
+      catch (err) { console.error('share page error', err && err.stack ? err.stack : err); return studioDocument(request, env); }
     }
     // Share sheet before the app's service worker is running: just open the app.
     if (url.pathname === '/share-target') return Response.redirect(new URL('/?shared=none', url).href, 303);
@@ -90,122 +86,55 @@ export default {
   }
 };
 
-/* Addresses (set in wrangler.jsonc vars):
-     SITE_HOST (samppl.space)      landing page only; its buttons open the app
-     APP_HOST  (app.samppl.space)  the app (no landing HTML/CSS/JS)
-     www.SITE_HOST                 -> SITE_HOST
-     *.workers.dev                 -> APP_HOST (old address)
-   Anywhere else (localhost) the page is the full landing + app, as before;
-   ?site=app or ?site=landing mirrors the live host behaviour locally. */
-let ytVoicesCap = "";
-function applyAssetRewrite(rewriter, opts) {
-  const { mode, appUrl, useBuilt, stripLandingJs } = opts || {};
-  const stripLanding = mode === 'app';
-  rewriter.on('html', {
-    element(e) {
-      if (mode) e.setAttribute('data-site', mode);
-      if (appUrl) e.setAttribute('data-app-url', appUrl);
-      if (ytVoicesCap) e.setAttribute('data-yt-voices', ytVoicesCap);
-    }
-  });
-  if (stripLanding) {
-    const appTitle = 'samppl — Play & Sample Any Song Online';
-    const appDesc = 'Play and sample any song on your keyboard or phone pads. Chop slices, keep time with the metronome, record a beat, and share a short link.';
-    const appShortDesc = 'Play and sample any song on your keyboard or phone pads. Chop slices, record a beat, and share a link.';
-    rewriter
-      .on('title', { element(e) { e.setInnerContent(appTitle); } })
-      .on('meta[name="description"]', { element(e) { e.setAttribute('content', appDesc); } })
-      .on('link[rel="canonical"]', { element(e) { e.setAttribute('href', 'https://app.samppl.space/'); } })
-      .on('meta[property="og:url"]', { element(e) { e.setAttribute('content', 'https://app.samppl.space/'); } })
-      .on('meta[property="og:title"]', { element(e) { e.setAttribute('content', appTitle); } })
-      .on('meta[property="og:description"]', { element(e) { e.setAttribute('content', appShortDesc); } })
-      .on('meta[name="twitter:title"]', { element(e) { e.setAttribute('content', appTitle); } })
-      .on('meta[name="twitter:description"]', { element(e) { e.setAttribute('content', appShortDesc); } })
-      .on('body', {
-        element(e) {
-          const cls = (e.getAttribute('class') || '').replace(/\bgate-open\b/g, '').replace(/\s+/g, ' ').trim();
-          if (cls) e.setAttribute('class', cls);
-          else e.removeAttribute('class');
-        }
-      })
-      .on('#gate', { element(e) { e.remove(); } });
-  }
-  if (mode === 'landing') {
-    rewriter
-      .on('link[data-app-only]', { element(e) { e.remove(); } })
-      .on('#appLoader', { element(e) { e.remove(); } });
-  }
-  rewriter
-    .on('link[rel="stylesheet"]', {
-      element(e) {
-        const href = e.getAttribute('href');
-        if (stripLanding && href === '/landing.css') { e.remove(); return; }
-        if (useBuilt && ASSETS_MAP[href]) e.setAttribute('href', ASSETS_MAP[href]);
-      }
-    })
-    .on('script[src]', {
-      element(e) {
-        const src = e.getAttribute('src');
-        if ((stripLanding || stripLandingJs) && src === '/landing.js') { e.remove(); return; }
-        if (useBuilt && ASSETS_MAP[src]) e.setAttribute('src', ASSETS_MAP[src]);
-      }
-    });
-  return rewriter;
+/* Both builds ship together. The website is the static root. Resolve studio
+   documents through the assets binding so /b/:id keeps its own URL and metadata. */
+function studioDocument(request, env) {
+  return env.ASSETS.fetch(new Request(new URL('/studio/', request.url), {
+    method: request.method, headers: request.headers
+  }));
 }
 
-function markPage(response, mode, appUrl, useBuilt = true) {
-  const headers = new Headers(response.headers);
-  if (useBuilt) {
-    const styleHref = ASSETS_MAP['/style.css'] || '/style.css';
-    const links = [
-      `<${styleHref}>; rel=preload; as=style`,
-      '</fonts/AlloVariableFriendly-core.woff2>; rel=preload; as=font; type=font/woff2; crossorigin',
-      '</fonts/AlloVariable-core.woff2>; rel=preload; as=font; type=font/woff2; crossorigin'
-    ];
-    if (mode === 'landing') {
-      const landingHref = ASSETS_MAP['/landing.css'] || '/landing.css';
-      links.splice(1, 0, `<${landingHref}>; rel=preload; as=style`);
+function pageRewriter(env, appUrl) {
+  return new HTMLRewriter().on('html', {
+    element(element) {
+      if (appUrl) element.setAttribute('data-app-url', appUrl);
+      if (/^[1-5]$/.test(String(env.YT_VOICES))) {
+        element.setAttribute('data-yt-voices', String(env.YT_VOICES));
+      }
     }
-    headers.set('Link', links.join(', '));
-    headers.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=600');
-  }
-  const wrapped = new Response(response.body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers
   });
-  return applyAssetRewrite(new HTMLRewriter(), { mode, appUrl, useBuilt }).transform(wrapped);
 }
 
 async function routeByHost(request, env, url) {
-  const isPage = url.pathname === '/' || url.pathname === '/index.html';
   const site = env.SITE_HOST;
   const app = env.APP_HOST;
-  if (!site || !app) {
-    // Local dev (.dev.vars blanks SITE_HOST/APP_HOST because wrangler dev
-    // pretends to be the first custom domain in routes).
-    if (isPage) {
-      const localSite = url.searchParams.get('site');
-      const useBuilt = url.searchParams.get('built') === '1';
-      if (localSite === 'app' || localSite === 'landing' || useBuilt) {
-        const mode = (localSite === 'app' || localSite === 'landing') ? localSite : null;
-        return markPage(await env.ASSETS.fetch(request), mode, mode === 'landing' ? '/?site=app' : null, useBuilt);
-      }
-    }
-    return null;
-  }
+  const local = !site || !app || isLocal(url);
   const host = url.hostname;
-  if (host === 'www.' + site) return Response.redirect('https://' + site + url.pathname + url.search, 301);
-  if (host.endsWith('.workers.dev')) return Response.redirect('https://' + app + url.pathname + url.search, 301);
-  if (host === site) {
-    if (url.pathname.startsWith('/b/')) return Response.redirect('https://' + app + url.pathname, 301);
-    if (url.pathname.startsWith('/api/share/') && request.method === 'GET') return null; // landing demo
-    if (url.pathname.startsWith('/api/')) return json({ error: 'not_found' }, 404);
-    if (isPage) return markPage(await env.ASSETS.fetch(request), 'landing', 'https://' + app + '/', true);
-    return null;
+  const path = url.pathname;
+  if (!local) {
+    if (host === 'www.' + site) return Response.redirect('https://' + site + path + url.search, 301);
+    if (host.endsWith('.workers.dev')) return Response.redirect('https://' + app + path + url.search, 301);
+    if (host === site) {
+      if (path.startsWith('/b/')) return Response.redirect('https://' + app + path + url.search, 301);
+      if (path.startsWith('/api/share/') && request.method === 'GET') return null;
+      if (path.startsWith('/api/')) return json({ error: 'not_found' }, 404);
+    }
   }
-  if (host === app && isPage) return markPage(await env.ASSETS.fetch(request), 'app', null, true);
-  return null;
+  const appUrl = local ? '/?site=app' : 'https://' + app + '/';
+  if (['/studio', '/studio/', '/studio/index.html'].includes(path)) {
+    return Response.redirect(new URL(appUrl, url).href, 302);
+  }
+  if (path !== '/' && path !== '/index.html') return null;
+  const studio = local
+    ? url.searchParams.get('site') === 'app' ||
+      ['signin', 'signed_in', 'auth_error', 'shared', 'pro'].some(key => url.searchParams.has(key))
+    : host === app;
+  const asset = studio ? await studioDocument(request, env) :
+    await env.ASSETS.fetch(new Request(new URL('/', url), request));
+  if (asset.status !== 200) return asset;
+  const response = new Response(asset.body, asset);
+  response.headers.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=600');
+  return pageRewriter(env, studio ? null : appUrl).transform(response);
 }
 
 async function route(request, env, url, ctx) {
@@ -773,6 +702,7 @@ function cleanBuild(raw, hits) {
   const lp = Number(raw.lp);
   if (!Number.isInteger(lp) || lp < 250 || lp > 60000) return out;
   out.lp = lp;
+  if (Number.isInteger(raw.bpm) && raw.bpm >= 40 && raw.bpm <= 220) out.bpm = raw.bpm;
   if (typeof raw.pe === 'string' && raw.pe.length === hits && /^[0-3]+$/.test(raw.pe)) out.pe = raw.pe;
   if (typeof raw.pk === 'string' && /^[0-3]{5}$/.test(raw.pk)) out.pk = raw.pk;
   if (typeof raw.lm === 'string' && /^[1-9]{1,9}$/.test(raw.lm)) out.lm = raw.lm;
@@ -944,15 +874,12 @@ function shareSongName(title) {
 // The normal app page, plus: the shared layout for the app to open, and a
 // link preview (title, text, picture) for chat apps.
 async function sharePage(request, env, url, id, ctx) {
-  const page = await env.ASSETS.fetch(new Request(new URL('/', url), { method: 'GET', headers: request.headers }));
+  const page = await studioDocument(request, env);
   const row = await env.DB.prepare(
     'SELECT s.payload, u.username FROM shares s LEFT JOIN users u ON u.id = s.user_id WHERE s.id = ?1'
   ).bind(id).first();
-  const localDev = isLocal(url) || !env.SITE_HOST || !env.APP_HOST;
-  const useBuilt = !localDev || url.searchParams.get('built') === '1';
-  const isAppHost = !!(env.APP_HOST && url.hostname === env.APP_HOST);
   if (!row) {
-    const rw = applyAssetRewrite(new HTMLRewriter(), { mode: isAppHost ? 'app' : null, useBuilt });
+    const rw = pageRewriter(env);
     return rw
       .on('head', { element(e) { e.append('<script>window.YTKEYS_SHARE_MISSING = true;</script>', { html: true }); } })
       .transform(page);
@@ -991,9 +918,7 @@ async function sharePage(request, env, url, id, ctx) {
     `<script>window.YTKEYS_SHARE = ${boot};</script>`
   ].join('');
 
-  const rw = applyAssetRewrite(new HTMLRewriter(), { useBuilt, stripLandingJs: true });
-  const out = rw
-    .on('html', { element(e) { if (isAppHost) e.setAttribute('data-site', 'app'); } })
+  const out = pageRewriter(env)
     .on('title', { element(e) { e.setInnerContent(title + ' · samppl'); } })
     .on('link[rel="canonical"]', { element(e) { e.remove(); } })
     .on('script[type="application/ld+json"]', { element(e) { e.remove(); } })

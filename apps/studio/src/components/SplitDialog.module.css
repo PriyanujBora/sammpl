@@ -1,0 +1,9 @@
+.dialog { color: var(--ink); background: var(--surface); border: 1px solid var(--line-2); padding: 24px; border-radius: 20px; max-width: min(410px, 92vw); }
+.dialog::backdrop { background: #030306b8; backdrop-filter: blur(6px); }
+.dialog h2 { font: 650 22px var(--font-display); margin: 0; }
+.dialog p { color: var(--ink-2); }
+.dialog form { display: flex; gap: 8px; justify-content: flex-end; }
+.demo { display: grid; grid-template-columns: auto auto; gap: 6px; background: var(--bg-2); padding: 14px; border-radius: 12px; }
+.demo b:first-child { color: var(--pop-yellow); }
+.demo b:nth-child(5) { color: var(--pop-green); }
+.demo span { text-align: right; color: var(--ink-2); }
