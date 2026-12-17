@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#070709">
+  <title>Page not found — samppl</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <style is:inline>
+    @font-face { font-family: "Allo"; src: url("/fonts/AlloVariable-core.woff2") format("woff2"); font-weight: 400 900; font-display: swap; unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00BC-00BD, U+00D7, U+2013-2026, U+2039-203A, U+2190-2193, U+21B5; }
+    @font-face { font-family: "Allo"; src: url("/fonts/AlloVariable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; unicode-range: U+0080-009F, U+00A1-00A8, U+00AA-00B6, U+00B8-00BB, U+00BE-00D6, U+00D8-024F, U+0370-04FF, U+2000-2012, U+2027-2038, U+203B-218F, U+2194-21B4, U+21B6-FFFF; }
+    @font-face { font-family: "Allo Friendly"; src: url("/fonts/AlloVariableFriendly-core.woff2") format("woff2"); font-weight: 400 800; font-display: swap; unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00BC-00BD, U+00D7, U+2013-2026, U+2039-203A, U+2190-2193, U+21B5; }
+    @font-face { font-family: "Allo Friendly"; src: url("/fonts/AlloVariableFriendly.woff2") format("woff2"); font-weight: 100 900; font-display: swap; unicode-range: U+0080-009F, U+00A1-00A8, U+00AA-00B6, U+00B8-00BB, U+00BE-00D6, U+00D8-024F, U+0370-04FF, U+2000-2012, U+2027-2038, U+203B-218F, U+2194-21B4, U+21B6-FFFF; }
+    :root {
+      color-scheme: dark;
+      --bg: #0B0B0D; --surface: #141518; --line: rgba(255,255,255,0.08);
+      --ink: #F3F3EF; --ink-2: #B9BAC0; --ink-3: #85878E; --ink-4: #5A5C63;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; }
+    body {
+      background: var(--bg);
+      color: var(--ink-2);
+      font: 420 16px/1.65 "Allo Friendly", "Segoe UI", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap { max-width: 720px; margin: 0 auto; padding: 0 20px 72px; }
+    nav { display: flex; align-items: center; justify-content: space-between; height: 72px; }
+    .brand { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); text-decoration: none; }
+    .brand-mark { width: 26px; height: 26px; }
+    .brand-word { font-family: "Allo", sans-serif; font-variation-settings: "wght" 800, "ROND" 100, "opsz" 32; font-size: 22px; letter-spacing: -0.045em; line-height: 1; }
+    .wordmark {
+      color: var(--ink); text-decoration: none;
+      font-family: "Allo", sans-serif; font-variation-settings: "wght" 640, "ROND" 0, "opsz" 32;
+      font-size: 21px; letter-spacing: -0.04em;
+    }
+    .wordmark span { color: var(--ink-3); }
+    .back {
+      display: inline-flex; align-items: center; height: 34px; padding: 0 14px; border-radius: 10px;
+      background: #1B1C20; color: var(--ink-2); text-decoration: none; font-size: 13.5px; font-weight: 520;
+    }
+    .back:hover { background: #25262B; color: var(--ink); }
+    h1 {
+      margin: 48px 0 6px; color: var(--ink);
+      font-family: "Allo", sans-serif; font-variation-settings: "wght" 600, "ROND" 0, "opsz" 72;
+      font-size: clamp(36px, 6vw, 52px); line-height: 1.02; letter-spacing: -0.045em;
+    }
+    .updated { margin: 0 0 36px; color: var(--ink-4); font-size: 14px; }
+    .lede { color: var(--ink); font-size: 18px; }
+    h2 {
+      margin: 40px 0 8px; color: var(--ink);
+      font-family: "Allo", sans-serif; font-variation-settings: "wght" 580, "ROND" 0, "opsz" 32;
+      font-size: 21px; letter-spacing: -0.025em;
+    }
+    p, ul { margin: 0 0 14px; }
+    ul { padding-left: 20px; }
+    li { margin: 4px 0; }
+    li::marker { color: var(--ink-4); }
+    b { color: var(--ink); font-weight: 560; }
+    a { color: var(--ink); text-underline-offset: 3px; }
+    .card { margin: 24px 0; padding: 18px 20px; border-radius: 16px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+    .card p:last-child { margin: 0; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
+    .actions .back { height: 40px; padding: 0 18px; font-size: 14.5px; }
+    .actions .primary { background: var(--ink); color: #0B0B0D; }
+    .actions .primary:hover { background: #fff; color: #0B0B0D; }
+    footer { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--ink-4); font-size: 13px; }
+      .brand-pop { display: inline-flex; font-family: "Allo", sans-serif; font-variation-settings: "wght" 900, "ROND" 100, "opsz" 32; font-size: 28px; line-height: 1; letter-spacing: -0.01em; filter: drop-shadow(0.06em 0 0 #4A35FF) drop-shadow(-0.06em 0 0 #4A35FF) drop-shadow(0 0.06em 0 #4A35FF) drop-shadow(0 -0.06em 0 #4A35FF); }
+    .brand-pop i { font-style: normal; display: inline-block; margin-left: -0.04em; -webkit-text-stroke: 0.2em #1B0F45; paint-order: stroke fill; text-shadow: 0 0.09em 0 #1B0F45; }
+    .brand-pop i:nth-child(1) { color: #FF5FA8; transform: rotate(-6deg); }
+    .brand-pop i:nth-child(2) { color: #FF9A2E; transform: translateY(-0.06em) rotate(4deg); }
+    .brand-pop i:nth-child(3) { color: #FFD93D; transform: rotate(-3deg); }
+    .brand-pop i:nth-child(4) { color: #8BEA3A; transform: translateY(-0.04em) rotate(5deg); }
+    .brand-pop i:nth-child(5) { color: #45D7FF; transform: rotate(-4deg); }
+    .brand-pop i:nth-child(6) { color: #FFC9A8; transform: translateY(-0.05em) rotate(6deg); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav>
+      <a class="brand" href="/" aria-label="samppl"><span class="brand-pop" aria-hidden="true"><i>s</i><i>a</i><i>m</i><i>p</i><i>p</i><i>l</i></span></a>
+      <a class="back" href="/">Back to samppl</a>
+    </nav>
+
+    <h1>Page not found</h1>
+    <p class="lede">This page doesn't exist. It may have moved, or the link has a typo.</p>
+    <div class="actions">
+      <a class="back primary" href="https://app.samppl.space/">Open the app</a>
+      <a class="back" href="/online-sampler">How samppl works</a>
+    </div>
+
+    <footer>samppl is not affiliated with YouTube or Google.</footer>
+  </div>
+</body>
+</html>

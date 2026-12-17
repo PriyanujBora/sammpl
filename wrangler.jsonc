@@ -12,7 +12,8 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "not_found_handling": "none",
+    // Unknown addresses get the site's 404 page (dist/404.html) instead of a blank one.
+    "not_found_handling": "404-page",
     // The Worker sees the page itself (to mark it as landing vs app and to
     // redirect www / workers.dev), the API and share links. Everything else
     // (css, js, fonts, privacy page) is served straight from the files.

@@ -4,9 +4,9 @@ import { workspace as useWorkspace, type SplitMode } from '../workspace'
 import styles from './SplitDialog.module.css'
 
 const explanation = {
-  import: 'Import a recording or use the mic to try this. The starter kit already has separate instruments.',
-  full: 'Split needs two free sound slots. Remove the extra sounds first. Your original stays on the middle rows.',
-  ready: 'Uses both extra sound slots. Separation is approximate, so some sounds may overlap.'
+  import: 'Import an audio file or record with your mic first.',
+  full: 'Needs two free sound slots. Remove an added sound first.',
+  ready: 'Separates sharp hits from sustained tones into two layers.'
 }
 
 export function SplitDialog() {
@@ -23,12 +23,12 @@ export function SplitDialog() {
         dialog.current?.showModal()
       }}>
       <svg className="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h4c5 0 4-7 9-7h3m-3-3 3 3-3 3M8 12c5 0 4 7 9 7h3m-3-3 3 3-3 3"/></svg>
-      {busy ? 'Splitting…' : 'Split'}
+      {busy ? 'Splitting…' : 'Hits / Tones'}
     </button>
     {createPortal(
       <dialog ref={dialog} id="splitDialog" className={styles.dialog} aria-labelledby="splitTitle">
-        <h2 id="splitTitle">Split hits from tones</h2>
-        <p>Separate the sharp attacks from the sustained sounds. Try the two parts together on your pads.</p>
+        <h2 id="splitTitle">Separate hits &amp; tones</h2>
+        <p>Pull percussive attacks apart from sustained chords or vocals.</p>
         <div className={styles.demo}><b>Tones</b><span>Top row</span><b>Original sound</b><span>Middle rows</span><b>Hits</b><span>Bottom row</span></div>
         <p id="splitWhy">{explanation[mode]}</p>
         <form method="dialog">

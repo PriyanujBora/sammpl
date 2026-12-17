@@ -275,6 +275,10 @@ export function createDailySheet(host) {
     ui.post = el('div', { cls: 'dly-post' }, [ui.postMsg, ui.postActions]);
 
     ui.count = el('span', { cls: 'dly-count' });
+    ui.order = el('select', {
+      attrs: { 'aria-label': 'Sort community remixes' },
+      on: { change: renderBoard },
+    }, ['Popular', 'Newest', 'Fewest votes'].map(text => el('option', {text})));
     ui.note = el('p', { cls: 'dly-note', attrs: { role: 'status', hidden: true } });
     ui.list = el('ul', { cls: 'dly-list' });
     ui.status = el('div', { cls: 'dly-status', attrs: { hidden: true } });
@@ -282,6 +286,7 @@ export function createDailySheet(host) {
       el('div', { cls: 'dly-board-head' }, [
         el('h3', { cls: 'dly-h3', attrs: { id: boardId }, text: "Today's board" }),
         ui.count,
+        ui.order,
       ]),
       ui.note,
       ui.list,
@@ -452,6 +457,7 @@ export function createDailySheet(host) {
   function renderBoard() {
     const ready = loadState === 'ready';
     ui.count.textContent = ready ? String(flips.length) : '';
+    ui.order.hidden = !ready || flips.length < 2;
     ui.board.setAttribute('aria-busy', loadState === 'loading' ? 'true' : 'false');
     ui.note.hidden = !lastNote;
     ui.note.textContent = lastNote;
@@ -491,7 +497,10 @@ export function createDailySheet(host) {
         text: "No samppls yet today. Be the first — play today's sound and post yours.",
       }));
     } else if (ready) {
-      for (const flip of flips) ui.list.append(rowItem(flip));
+      const ordered = flips.slice();
+      if (ui.order.value === 'Newest') ordered.sort((a,b) => b.at-a.at);
+      if (ui.order.value === 'Fewest votes') ordered.sort((a,b) => a.fires-b.fires || b.at-a.at);
+      for (const flip of ordered) ui.list.append(rowItem(flip));
     }
   }
 

@@ -1,4 +1,4 @@
-// samppl sound shaping for your own sounds (lazy-loaded by app.js):
+// samppl sound shaping for your own sounds (lazy-loaded by the studio runtime):
 // Colour, Era and Space. They sit between the keys and the mix, live and in
 // every render (Print, Trackouts, Export). Songs from YouTube and SoundCloud
 // never pass through here: their audio never enters the page.

@@ -36,6 +36,7 @@
    SameSite=Lax cookies). */
 
 import { dayKey, dailyNumber, trackFor, themeFor } from './daily.js';
+import { cleanMix } from '../packages/audio-engine/src/mixer.ts';
 
 const SESSION_COOKIE = 'ytk_session';
 const OAUTH_COOKIE = 'ytk_oauth';
@@ -692,8 +693,8 @@ function cleanDrums(raw) {
 }
 const SWING_STEPS = [50, 54, 58, 62, 66, 70, 75];
 
-// A looped samppl's build (lanes' patterns, sections, the song), as app.js
-// writes it: lp loop ms, pe pattern per hit, pk pattern per lane, lm muted
+// A looped samppl's build (lanes' patterns, sections, the song), as the studio
+// (apps/studio/src/runtime.js) writes it: lp loop ms, pe pattern per hit, pk pattern per lane, lm muted
 // lanes, dm drums muted, sc sections, sg song. Anything malformed is dropped.
 const SC_RE = /^[0-3-]{5}[0blth](\.[0-3-]{5}[0blth]){0,7}$/;
 const SG_RE = /^[1-8]:\d{1,2}!?(,[1-8]:\d{1,2}!?){0,23}$/;
@@ -772,6 +773,8 @@ function cleanShare(raw) {
   if (kf) out.kf = kf;
   const fx = cleanShape(raw.fx);
   if (fx) out.fx = fx;
+  const mix = cleanMix(raw.mx);
+  if (Object.keys(mix).length) out.mx = mix;
   if (raw.xs !== undefined || raw.ps !== undefined) {
     const ext = cleanExtras(raw);
     if (ext) { out.xs = ext.xs; out.ps = ext.ps; }   // invalid extras are dropped, the share still saves
@@ -999,7 +1002,7 @@ async function createDailyFlip(request, env) {
   const d = body && body.data;
   if (!d || typeof d !== 'object') return json({ error: 'invalid' }, 400);
   const track = trackFor(dayKey(Date.now()));
-  const data = cleanShare({ v: 2, id: track.id, t: track.title, n: d.n, l: d.l, p: d.p, k: d.k, le: d.le, dr: d.dr, kf: d.kf, fx: d.fx });
+  const data = cleanShare({ v: 2, id: track.id, t: track.title, n: d.n, l: d.l, p: d.p, k: d.k, le: d.le, dr: d.dr, kf: d.kf, fx: d.fx, mx: d.mx });
   if (!data || !data.k) return json({ error: 'invalid' }, 400);
   const play = dailyPlayMs(data.k);
   if (play.ms > DAILY_MAX_MS || play.count > DAILY_MAX_TOKENS) return json({ error: 'too_long' }, 400);
@@ -1010,6 +1013,7 @@ async function createDailyFlip(request, env) {
   if (data.dr) payload.dr = data.dr;
   if (data.kf) payload.kf = data.kf;
   if (data.fx) payload.fx = data.fx;
+  if (data.mx) payload.mx = data.mx;
   Object.assign(payload, { p: data.p, n: data.n, l: data.l });
   const payloadJson = JSON.stringify(payload);
   const day = dayKey(Date.now());
@@ -1290,6 +1294,8 @@ function cleanBeatExtra(b, hits) {
   if (kf) out.kf = kf;
   const fx = cleanShape(b.fx);
   if (fx) out.fx = fx;
+  const mix = cleanMix(b.mx);
+  if (Object.keys(mix).length) out.mx = mix;
   return Object.keys(out).length ? JSON.stringify(out) : null;
 }
 
@@ -1301,6 +1307,7 @@ function parseExtra(raw) {
     if (x && x.st && typeof x.st === 'object') out.st = x.st;
     if (x && typeof x.kf === 'string') out.kf = x.kf;
     if (x && typeof x.fx === 'string') out.fx = x.fx;
+    if (x?.mx) out.mx = cleanMix(x.mx);
     return out;
   } catch { return {}; }
 }

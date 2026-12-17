@@ -63,8 +63,6 @@ export function TopBar() {
           <small>Keep your samppls on every device</small>
         </button>
         <button type="button" role="menuitem" className="menu-item" id="menuBeats">My samppls</button>
-        <button type="button" role="menuitem" className="menu-item" id="menuWrapped" hidden>Your year in samppl</button>
-        <button type="button" role="menuitem" className="menu-item" id="menuPro" hidden>Get samppl Pro</button>
         <button type="button" role="menuitem" className="menu-item" id="menuSignOut" hidden>Sign out</button>
       </div>
       <div className="menu share-menu" id="shareMenu" role="menu" aria-label="Share your samppl" hidden>
@@ -80,22 +78,6 @@ export function TopBar() {
         <button type="button" role="menuitem" className="menu-item share-item" id="shareVideoItem">
           <svg className="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 10l4.55 -2.28a1 1 0 0 1 1.45 .9v6.76a1 1 0 0 1 -1.45 .9l-4.55 -2.28v-4z"/><path d="M3 8a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2z"/></svg>
           <span className="share-txt"><span>Make a video</span><small id="shareVideoSub">9:16 for TikTok, Reels and Stories</small></span>
-        </button>
-        <button type="button" role="menuitem" className="menu-item share-item" id="shareMidiItem">
-          <svg className="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a1 1 0 0 1 1 -1h14a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1h-14a1 1 0 0 1 -1 -1z"/><path d="M8 4v10"/><path d="M12 4v10"/><path d="M16 4v10"/><path d="M8 14v6"/><path d="M12 14v6"/><path d="M16 14v6"/></svg>
-          <span className="share-txt"><span>Download MIDI</span><small>Every layer, for FL Studio, Ableton or Logic</small></span>
-        </button>
-        <button type="button" role="menuitem" className="menu-item share-item" id="shareKitItem" hidden>
-          <svg className="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9l-8 4.5l-8 -4.5v-9z"/><path d="M12 12l8 -4.5"/><path d="M12 12v9"/><path d="M12 12l-8 -4.5"/></svg>
-          <span className="share-txt"><span>Download kit</span><small>Every key as a WAV, plus SFZ, Decent Sampler, Bitwig and SP-404 files</small></span>
-        </button>
-        <button type="button" role="menuitem" className="menu-item share-item" id="shareKeyItem" hidden>
-          <svg className="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"/><path d="M7 11l5 5l5 -5"/><path d="M12 4l0 12"/></svg>
-          <span className="share-txt"><span>Download this key</span><small id="shareKeySub">As a 48 kHz / 24-bit WAV</small></span>
-        </button>
-        <button type="button" role="menuitem" className="menu-item share-item" id="shareFolderItem" hidden>
-          <svg className="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2"/></svg>
-          <span className="share-txt"><span>samppl folder</span><small id="shareFolderSub">Pick your DAW's sample folder once</small></span>
         </button>
       </div>
     </div>

@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { workspace as useWorkspace } from '../workspace'
 
 const knobs = [
@@ -22,7 +21,6 @@ export function KeyHeading() {
 export function KeyControls() {
   const shape = useWorkspace(state => state.editor?.shape)
   const actions = useWorkspace(state => state.actions)
-  const [hint, setHint] = useState<string>(knobs[2].hint)
   return <div className="key-knobs" id="keyKnobs" hidden={!shape}>
     {shape && knobs.map(knob => {
       const { name, field, step, min, tone } = knob
@@ -31,12 +29,11 @@ export function KeyControls() {
       const value = shape[field]
       const label = field === 'len' ? value.toFixed(2) + ' s' : field === 'sx' ? value + '%' : (value > 0 ? '+' : '') + value + ' st'
       const fill = Math.min(100, Math.max(0, (value - min) * 100 / (max - min || 1)))
-      return <label key={field} onPointerEnter={() => setHint(knob.hint)}
+      return <label key={field} title={knob.hint}
         style={{ '--tone': 'var(--pop-' + tone + ')' } as React.CSSProperties}>
         {name}
         <input type="range" id={id} min={min} max={max} step={step} value={value}
           aria-valuetext={label} style={{ '--fill': fill + '%' } as React.CSSProperties}
-          onFocus={() => setHint(knob.hint)}
           onChange={event => actions?.edit(field, event.currentTarget.valueAsNumber / (field === 'sx' ? 100 : 1))}
           onPointerUp={event => event.currentTarget.blur()}
           ref={input => {
@@ -48,6 +45,5 @@ export function KeyControls() {
         <output htmlFor={id}>{label}</output>
       </label>
     })}
-    <div id="shapeHint">{hint}</div>
   </div>
 }

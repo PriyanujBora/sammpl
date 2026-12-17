@@ -4,6 +4,10 @@ import { FirstSteps } from './FirstSteps'
 export function Tracks() {
   return <>
     <section className="sequence" aria-label="Tracks">
+      <div className="arrange-title">
+        <h2>Arrange</h2>
+        <span>Save a section, mute a track and save another. Combine them to build a song.</span>
+      </div>
       <div className="transport">
         <div className="rec-group">
           <div className="take" id="takeBar" hidden>
@@ -58,9 +62,8 @@ export function Tracks() {
                 <button type="button" className="metro-chip" id="metroAccent" aria-pressed="true">4/4 accent</button>
                 <button type="button" className="metro-chip" id="metroVol">Medium</button>
                 <button type="button" className="metro-chip metro-snap" id="metroSnap" aria-pressed="false">Snap to beat · off</button>
-                <button type="button" className="metro-chip" id="metroMidi" aria-pressed="false" data-tip="Send your keys as notes, plus a tempo clock, to your music app (Chrome, Edge, Firefox)">MIDI out · off</button>
-                <button type="button" className="metro-chip" id="metroLink" aria-pressed="false" data-tip="Ableton Link: share tempo and bar with Live, Bitwig, Traktor and Link apps on this computer (needs the samppl Link helper)">Link · off</button>
-                <button type="button" className="metro-chip metro-swing" id="metroSwing" aria-pressed="false" data-tip="Push every second step late, like an MPC · keys - and =">Swing · off</button>
+                <button type="button" className="metro-chip" id="metroMidi" aria-pressed="false" data-tip="Send keys and tempo clock to your DAW">MIDI out · off</button>
+                <button type="button" className="metro-chip metro-swing" id="metroSwing" aria-pressed="false" data-tip="MPC-style swing · keys - and =">Swing · off</button>
               </div>
               <button type="button" className="btn btn-primary metro-start" id="metroToggle" aria-pressed="false">
                 <svg className="ico ico-play" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M7 4.7v14.6a1 1 0 0 0 1.5.86l12-7.3a1 1 0 0 0 0-1.72l-12-7.3A1 1 0 0 0 7 4.7z"/></svg>
@@ -94,32 +97,14 @@ export function Tracks() {
               </button>
             </div>
           </div>
-          <div className="opt metro shape" id="shapeWrap" hidden>
-            <div className="metro-pill" id="shapePill">
-              <button type="button" className="metro-open" id="shapeOpen" aria-expanded="false" aria-controls="shapePop" data-tip="Shape your sound · Colour, Era, Space">
-                <span className="metro-dot" aria-hidden="true"></span>
-                <svg className="ico metro-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12c1.5-5 3.5-5 5 0s3.5 5 5 0s3.5-5 5 0c.6 2 1.4 3 3 3"/></svg>
-                <span id="shapeName">Shape</span>
-                <svg className="ico metro-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6l6 -6"/></svg>
-              </button>
-            </div>
-            <div className="metro-pop shape-pop" id="shapePop" hidden role="dialog" aria-label="Shape your sound">
-              <label className="drum-vol"><span>Colour</span><input type="range" id="shapeColour" min="-100" max="100" step="1" defaultValue="0" aria-label="Colour: left is darker, right is thinner" /></label>
-              <div className="shape-scale" aria-hidden="true"><span>darker</span><span>thinner</span></div>
-              <div className="shape-eras" id="shapeEras" role="radiogroup" aria-label="Era">
-                <button type="button" className="metro-chip" role="radio" aria-checked="true" data-era="">Clean</button>
-                <button type="button" className="metro-chip" role="radio" aria-checked="false" data-era="sp" data-tip="12-bit at 26 kHz: gritty, punchy">SP-1200</button>
-                <button type="button" className="metro-chip" role="radio" aria-checked="false" data-era="mpc" data-tip="12-bit at 40 kHz: warm, nearly clean">MPC60</button>
-                <button type="button" className="metro-chip" role="radio" aria-checked="false" data-era="sk" data-tip="8-bit at 9.4 kHz: crunchy toy keyboard">SK-1</button>
-                <button type="button" className="metro-chip" role="radio" aria-checked="false" data-era="vinyl" data-tip="Dust, crackle, a rolled-off top">Vinyl</button>
-              </div>
-              <label className="drum-vol"><span>Space</span><input type="range" id="shapeSpace" min="0" max="100" step="1" defaultValue="0" aria-label="Space: reverb amount" /></label>
-              <div className="drum-note" id="shapeNote">On your own sounds</div>
-              <button type="button" className="metro-chip shape-reset" id="shapeReset" hidden>Reset</button>
-            </div>
-          </div></div>
+          <button type="button" className="tracks-toggle" id="tracksToggle" aria-expanded="false" aria-controls="trackView">
+            <svg className="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+            <span id="tracksToggleLabel">Tracks</span>
+            <svg className="ico metro-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6l6 -6"/></svg>
+          </button>
+        </div>
       </div>
-      <div className="track-view">
+      <div className="track-view" id="trackView">
         <div id="emptyTrack">
           <b>Track 1</b>
           <div><span>Press Record, then play the pads to make a beat.</span>
@@ -127,11 +112,10 @@ export function Tracks() {
           </div>
         </div>
         <div className="track-tools" id="trackTools" hidden>
-          <button type="button" id="makeLoop" data-tip="Repeat your recording on the beat and unlock arrangement and track export">Make loop</button>
+          <button type="button" id="makeLoop" data-tip="Repeat your recording on the beat and unlock arrangement">Make loop</button>
           <button type="button" id="drawNote" aria-pressed="false">Draw</button>
           <button type="button" id="viewNotes" aria-pressed="false">Piano roll</button>
           <button type="button" id="arrange" aria-expanded="false">Arrange</button>
-          <button type="button" id="stems" data-tip="Download a separate WAV for every track and a mix">Export tracks</button>
         </div>
         <div className="layers" id="layersPanel" role="group" aria-label="Track editor" hidden>
           <div className="ly-body">

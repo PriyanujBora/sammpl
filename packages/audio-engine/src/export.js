@@ -1,5 +1,5 @@
-// samppl export tools (lazy-loaded by app.js): key detection and the plain-text
-// sampler formats a kit ships with. The audio itself is rendered by app.js
+// samppl export tools (lazy-loaded by the studio runtime): key detection and the plain-text
+// sampler formats a kit ships with. The audio itself is rendered by the studio runtime
 // through mods/song.js (renderTimeline, encodeWav, zipStore). Only sounds that
 // live in the page are ever exported: your recordings, uploads, the starter
 // kit and prints of them. Songs from YouTube and SoundCloud never reach here.

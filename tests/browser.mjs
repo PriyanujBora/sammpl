@@ -1,6 +1,7 @@
 // Run against a local Wrangler with migrated local D1, using installed Chrome.
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { encodeWav } from '../packages/audio-engine/src/pcm.ts'
 
 const origin = 'http://127.0.0.1:8123'
@@ -153,6 +154,9 @@ async function studio(width) {
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   const tab = async name => {
     if (await p.locator('.studio-views').isVisible()) await p.click('[data-view=' + name + ']')
+    else if (name === 'tracks' && !(await p.evaluate(() => document.body.classList.contains('tracks-open')))) {
+      await p.click('#tracksToggle')
+    }
   }
   await tab('tracks')
   await p.waitForSelector('.track-header')
@@ -195,8 +199,12 @@ async function studio(width) {
   await p.click('[data-pad="10"]')
   await p.click('#takeLayer')
   await p.waitForFunction(() => app.state.take.events.length >= 2)
+  await p.click('#barSong')
+  await p.waitForSelector('.omni-crate')
+  await p.locator('.omni-crate').nth(1).click()
+  await p.waitForFunction(() => app.state.videoId === 'au:5a3e7e000002' && app.state.duration > 30)
   await p.close()
-  console.log('Studio, import and split passed', width)
+  console.log('Studio, import, split and crate switch passed', width)
 }
 
 async function routes() {
@@ -225,12 +233,12 @@ async function embeddedSong(song) {
   const visible = async (selectors, expected) => {
     for (const selector of selectors.split(' ')) assert.equal(await p.locator(selector).isVisible(), expected, song + ' ' + selector)
   }
-  await visible('#shapeOpen #splitOpen #keyKnobs #resetShape #revKey #ringKey #takeLayer #drawNote #makeLoop #arrange #stems', false)
-  await visible('#captureBtn #hearKey #srcTabAdd #metroOpen #drumOpen #recBtn #takePlay #viewNotes', true)
+  await visible('#wbChop #wbEffects #wbMixer #splitOpen #keyKnobs #resetShape #revKey #ringKey #takeLayer #drawNote #makeLoop #arrange', false)
+  await visible('#captureBtn #hearKey #srcTabAdd #metroOpen #drumOpen #recBtn #takePlay #wbExport', true)
   assert.equal(await p.textContent('#captureBtn'), song.startsWith('sc:') ? 'Use song spot' : 'Use video spot')
   await p.click('#shareBtn')
-  await visible('#shareVideoItem #shareKitItem #shareFolderItem #shareKeyItem', false)
-  await visible('#shareLinkItem #shareMidiItem', true)
+  await visible('#shareVideoItem', false)
+  await visible('#shareLinkItem', true)
   await p.click('#shareBtn')
 
   const file = await pianoFile()
@@ -238,23 +246,108 @@ async function embeddedSong(song) {
   await p.click('.add-opt[data-role=melody]')
   await p.click('.src-tab-ex .src-tab-label')
   await p.waitForSelector('#keyPitch')
-  await visible('#shapeOpen #keyStretch #revKey', true)
+  await visible('#wbChop #wbEffects #keyStretch #revKey', true)
+  await visible('#wbMixer', false)
   await visible('#splitOpen #captureBtn', false)
-  await p.click('#shapeOpen')
-  assert.match(await p.innerText('#shapeNote'), /added sounds/)
-  await p.click('#shapeOpen')
+  await p.click('#wbEffects')
+  assert.match(await p.locator('.wb-panel').innerText(), /added sounds/)
+  await p.locator('.wb-panel').getByRole('button', { name: 'Close' }).click()
   await p.click('.src-tab-x')
-  await visible('#shapeOpen #keyKnobs', false)
+  await visible('#wbEffects #keyKnobs', false)
   await visible('#captureBtn', true)
 
   await p.setInputFiles('#fileInput', file)
   await p.click('.add-opt[data-role=replace]')
   await p.waitForSelector('#splitOpen')
-  await visible('#shapeOpen #keyKnobs', true)
+  await visible('#wbEffects #keyKnobs', true)
   await p.click('#shareBtn')
-  await visible('#shareVideoItem #shareKitItem #shareKeyItem', true)
+  await visible('#shareVideoItem', true)
   await p.close()
   console.log('Shared song, added sound and replacement passed', song)
+}
+
+async function instruments() {
+  const p = await open(390, '/?site=app')
+  const sheet = p.locator('.wb-panel')
+  const action = name => sheet.getByRole('button', {name,exact:true}).click()
+  await p.waitForFunction(() => window.app?.state.take?.events.length === 12 && !document.body.classList.contains('is-app-loading'))
+  const ms = await p.evaluate(() => app.state.take.loopMs)
+  await p.click('#performBtn')
+  for (const [width,height] of [[844,390],[390,844]]) {
+    await p.setViewportSize({width,height})
+    await p.waitForFunction(() => {
+      const first = document.querySelector('.pad').getBoundingClientRect()
+      const last = [...document.querySelectorAll('.pad')].at(-1).getBoundingClientRect()
+      return first.height > 45 && last.bottom > innerHeight * .85 && last.bottom <= innerHeight
+    })
+  }
+  await p.click('#performBtn')
+  await p.click('#wbMixer')
+  await action('Duplicate')
+  assert.equal(await p.evaluate(()=>app.state.take.events.length),16)
+  await action('Undo')
+  assert.equal(await p.evaluate(()=>app.state.take.events.length),12)
+  await action('Redo')
+  assert.equal(await p.evaluate(()=>app.state.take.events.length),16)
+  await action('Undo')
+  await p.getByLabel('Track name').fill('Cloud')
+  await p.getByLabel('Cloud pan').fill('-55')
+  await p.getByLabel('Cloud effect').selectOption('3')
+  await action('▶ Beat')
+  await p.waitForFunction(()=>[...document.querySelectorAll('.wb-meter')].some(m=>+m.style.getPropertyValue('--level')>.001))
+  await action('■ Stop')
+  await action('Close')
+  await p.click('#wbEffects')
+  await action('Lo-fi')
+  assert.equal(await p.evaluate(()=>app.state.fx.e),'vinyl')
+  await action('SP-1200')
+  assert.equal(await p.evaluate(()=>app.state.fx.e),'sp')
+  await action('Clean')
+  await action('Close')
+  await p.click('#wbChop')
+  await action('Drums')
+  await p.getByLabel('Slice count').selectOption('8')
+  const board = await p.locator('.slice-board').boundingBox()
+  const edge = await p.locator('.slice-board i').nth(1).boundingBox()
+  await p.mouse.move(edge.x+7,board.y+60)
+  await p.mouse.down()
+  await p.mouse.move(edge.x+14,board.y+60,{steps:4})
+  await p.mouse.up()
+  await action('Set 8 pads')
+  assert.ok(await p.evaluate(()=>app.state.keyFx[0].len>0))
+  await p.keyboard.press('Control+z')
+  assert.equal(await p.evaluate(()=>app.state.keyFx[0]),null)
+  await p.keyboard.press('Control+Shift+z')
+  assert.ok(await p.evaluate(()=>app.state.keyFx[0].len>0))
+  await p.click('#wbChop')
+  await action('Play as instrument')
+  await action('Map 16 pads')
+  assert.equal(await p.evaluate(()=>app.state.keyFx[2].st),3)
+  await p.keyboard.press('Control+z')
+  await p.click('#wbMixer')
+  assert.equal(await p.getByLabel('Cloud pan').inputValue(),'-55')
+  await action('Close')
+  await p.click('#wbExport')
+  await action('44.1 kHz')
+  const [wav] = await Promise.all([p.waitForEvent('download'),action('Download WAV')])
+  const bytes=await readFile(await wav.path())
+  assert.equal(bytes.readUInt32LE(24),44100)
+  assert.equal(bytes.readUInt16LE(34),24)
+  const at=bytes.indexOf('data',36)
+  assert.equal(bytes.readUInt32LE(at+4),Math.round(ms*44.1)*6)
+  assert.ok(bytes.subarray(at+8).some(v=>v!==0))
+  await action('Close')
+  await p.click('[data-view=tracks]')
+  await p.click('#arrange')
+  await p.click('[data-act=keep]')
+  await p.locator('[data-act=mute]').first().click()
+  await p.click('[data-act=keep]')
+  await p.click('[data-act=make]')
+  await p.waitForSelector('.ly-ent')
+  await p.click('#arrange')
+  assert.ok(await p.locator('#board').isVisible())
+  await p.close()
+  console.log('Performance, mixer, undo, chops, instrument, versions, WAV and arrangement passed')
 }
 
 async function responsive() {
@@ -319,7 +412,7 @@ async function microphone() {
 }
 
 try {
-  for (const check of [responsive, microphone, routes, () => embeddedSong('5yBBaK1vGh4'), () => embeddedSong('sc:example/test'),
+  for (const check of [instruments, responsive, microphone, routes, () => embeddedSong('5yBBaK1vGh4'), () => embeddedSong('sc:example/test'),
     unavailableSong, () => landing(1366), () => landing(390), () => studio(1366), () => studio(390)]) {
     try { await check() } catch (e) { console.error(e); failures.push(e.message) }
   }

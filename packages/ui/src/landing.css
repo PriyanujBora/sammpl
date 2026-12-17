@@ -1391,7 +1391,7 @@ html[data-accent="mint"] .gate     { --l-accent: #3DDC97; --l-accent-ink: #04241
    brighten on hover. Each opens the app on its song.
    ========================================================================== */
 .gate .l-hero { position: relative; overflow: hidden; max-width: none; width: 100%; }
-.gate .l-hero-copy { position: relative; z-index: 2; }
+.gate .l-hero-copy { position: relative; z-index: 4; }
 
 .hero-floats { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
 
@@ -1740,7 +1740,7 @@ html[data-accent="mint"] .gate     { --l-accent: #3DDC97; --l-accent-ink: #04241
 }
 
 /* the burst: little pop logos flying out from the word */
-.hero-burst { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; }
+.hero-burst { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
 .hb-logo {
   position: absolute;
   font-size: var(--sz);

@@ -1,4 +1,4 @@
-// Piano roll for a samppl's layers (lazy-loaded by app.js the first time the
+// Piano roll for a samppl's layers (lazy-loaded by the studio runtime the first time the
 // Layers tab opens). Rows are the keys the take uses, time runs left to right
 // across the loop. Hits can be selected (click, shift-click, drag a box),
 // moved (drag, snapped to the grid), resized (drag the right edge), deleted
@@ -133,7 +133,8 @@ export function createRoll(root, host) {
     const used = new Set(evs.map(function (e) { return e.i; }));
     const lanes = host.trackRows();
     tracks = !!lanes;
-    ROW = tracks ? (coarse ? 42 : 38) : (coarse ? 26 : 23);
+    const expanded = document.body.classList.contains('arranging');
+    ROW = tracks ? (expanded ? 74 : coarse ? 42 : 38) : (expanded ? 36 : coarse ? 26 : 23);
     rows = lanes || Array.from(used).sort(function (a, b) { return a - b; });
     labels.hidden = tracks;
     root.setAttribute('aria-roledescription', tracks ? 'track timeline' : 'piano roll');

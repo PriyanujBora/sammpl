@@ -2,10 +2,13 @@ import { CANON, LAYOUTS, charFromEvent } from '@samppl/shared/src/keys'
 import { encodeTake, decodeTake, REC_MAX_MS, REC_MAX_EVENTS } from '@samppl/shared/src/take'
 import { decodeAudio, encodeWav, auRegion } from '@samppl/audio-engine/src/pcm'
 import { auAnalyze } from '@samppl/audio-engine/src/analysis'
+import { createMixer, cleanMix } from '@samppl/audio-engine/src/mixer'
+import { intervals, fadeEdges, pitchClass } from '@samppl/audio-engine/src/chops'
 import { bindBrandPop, setupTooltips } from '@samppl/ui/src/interactions'
 import { api } from './api'
 import { loadMod } from './features'
 import { workspace, publishTracks, publishPads } from './workspace'
+import { workbench, refreshDesk } from './workbench'
 
 // Called once after the React controls mount. The transport, key presses and
 // waveform painting run directly on the audio and animation clocks.
@@ -173,8 +176,7 @@ export function startRuntime() {
   const NOREMIX_KEY = 'samppl_noremix_v1';
   let remix = { of: null, vid: null };   // the share your samppl was made from (and its sound)
   function remixAllowed() { try { return localStorage.getItem(NOREMIX_KEY) !== '1'; } catch (err) { return true; } }
-  function ordinal(n) { let s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }        // how many samppls have been shared from this sound (from the Worker)
-  let rr = 0;
+  function ordinal(n) { let s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
   let pollTimer = null;
   let loadToken = 0;
   let loadFailed = false;
@@ -404,6 +406,9 @@ export function startRuntime() {
     if (kind !== 'au') setStarterMode(false);
     if (kind !== 'yt') setVideoHint('');
     document.body.setAttribute('data-source', kind);
+    workbench.getState().open(null);
+    if (performanceMode) setPerformance(false);
+    document.body.classList.remove('arranging');
     if (kind !== 'au' && dom.splitDialog?.open) dom.splitDialog.close();
     renderShape();
     if (dom.shareMenu && !dom.shareMenu.hidden) toggleShareMenu(false);
@@ -2313,6 +2318,15 @@ export function startRuntime() {
   // uploaded. It looks like a shared-sound id so share links and saved beats
   // carry it as a plain reference; loadAudioById() renders it instead of fetching.
   const STARTER_ID = 'au:5a3e7e000001';
+  const BUILT_IN_CRATES = [
+    { id: 'au:5a3e7e000001', short: 'Lo-fi Rhodes', meta: '84 BPM · C', color: 'var(--pop-pink)' },
+    { id: 'au:5a3e7e000002', short: 'Soul Chop', meta: '90 BPM · Fm', color: 'var(--pop-orange)' },
+    { id: 'au:5a3e7e000003', short: 'Midnight House', meta: '124 BPM · Am', color: 'var(--pop-cyan)' },
+    { id: 'au:5a3e7e000004', short: 'Dark Trap', meta: '140 BPM · C#m', color: 'var(--pop-yellow)' },
+    { id: 'au:5a3e7e000005', short: 'Dusty Jazz', meta: '88 BPM · Dm', color: 'var(--pop-green)' },
+    { id: 'au:5a3e7e000006', short: 'Vocal Haze', meta: '76 BPM · Gm', color: 'var(--pop-peach)' }
+  ];
+  function isCrateId(id) { return BUILT_IN_CRATES.some(function (c) { return c.id === id; }); }
 
   // iPhone: play even with the silent switch on (iOS 17+), and switch to a
   // recording session only while the mic is open.
@@ -2324,6 +2338,24 @@ export function startRuntime() {
      One setting for the whole build, saved with it and sent in share links (fx).
      The chain is only built once something is turned on. */
   const shape = { mod: null, chain: null, popOpen: false, loading: null };
+  let mix = {}, solo = '', mixer = null;
+  let bypassShape = false;
+  function updateMixer() {
+    const settings = bypassShape ? {...mix, pads:{...mix.pads,effect:0}} : mix;
+    mixer?.update(settings, metro.bpm, solo);
+  }
+  // Timing and pad number seed a repeatable velocity. All passes of a loop
+  // and its offline export use exactly the same accents.
+  function hitVelocity(e) {
+    if (!mix[layerOf(e)]?.feel) return 1;
+    return .85 + ((Math.round(e.t / 10) * 31 + e.i * 17) % 16) / 100;
+  }
+  function restoreMix(value) {
+    mix = cleanMix(value);
+    bypassShape = false;
+    solo = '';
+    updateMixer();
+  }
   function shapeFlat(fx) { return !fx || (!fx.c && !fx.e && !fx.s); }
   function shapeLoad() {
     if (shape.mod) return Promise.resolve(shape.mod);
@@ -2338,7 +2370,7 @@ export function startRuntime() {
       try { au.keysIn.disconnect(); } catch (err) { /* ignore */ }
       shape.chain = shape.mod.buildChain(au.ctx, au.keysIn, au.out);
     }
-    shape.chain.set(state.fx);
+    shape.chain.set(bypassShape ? {} : state.fx);
   }
   function setShape(fx, quiet) {
     state.fx = { c: clamp(Math.round(Number(fx.c) || 0), -100, 100), e: ['', 'sp', 'mpc', 'sk', 'vinyl'].indexOf(fx.e) > 0 ? fx.e : '', s: clamp(Math.round(Number(fx.s) || 0), 0, 100) };
@@ -2449,6 +2481,8 @@ export function startRuntime() {
       // Keys of your own sounds pass through Shape (Colour / Era / Space) on the way in.
       au.keysIn = au.ctx.createGain();
       au.keysIn.connect(master);
+      mixer = createMixer(au.ctx, au.keysIn, master, true);
+      updateMixer();
       if (shape.mod) shapeApply();
     }
     if (au.ctx.state === 'suspended') { try { au.ctx.resume(); } catch (err) { /* ignore */ } }
@@ -2572,9 +2606,10 @@ export function startRuntime() {
     // sounds whose key is already up (no pile-ups, same rule as songs).
     // A key set to ring (like a pad set to poly) is cut by nothing, not even itself.
     let ring = spec.ring;
+    const lane = String(opts.lane || (loop.overdub ? loop.layer : 1));
     au.voices.slice().forEach(function (v) {
       if (v.done || v.ring) return;
-      if (v.pad === padIndex && v.startAt <= when) audioStopVoice(v, when, true);
+      if (v.pad === padIndex && v.lane === lane && v.startAt <= when) audioStopVoice(v, when, true);
       else if (source === 'live' && v.source === 'live' && !v.held && v.startAt <= when) audioStopVoice(v, when, true);
     });
     let rate = spec.rate;
@@ -2586,13 +2621,13 @@ export function startRuntime() {
     if (rate !== 1) src.playbackRate.value = rate;
     let g = ctx.createGain();
     g.gain.setValueAtTime(0, when);
-    g.gain.linearRampToValueAtTime(1, when + 0.0025);
+    g.gain.linearRampToValueAtTime(opts.velocity ?? 1, when + 0.0025);
     src.connect(g);
-    g.connect(au.keysIn || au.out);
+    g.connect(mixer.channel(lane));
     src.start(when, playOff);
     let v = { pad: padIndex, src: src, gain: g, startAt: when, offset: offset, held: !!opts.held,
       rate: rate, rev: spec.rev, chop: chop, ring: ring, sx: spec.sx || 1,
-      source: source, recEvent: null, stopAt: 0, done: false, glowTimer: null, endTimer: null };
+      source: source, lane, recEvent: null, stopAt: 0, done: false, glowTimer: null, endTimer: null };
     au.voices.push(v);
     if (loop.on && loop.overdub && source === 'live') loopCapture(v, when);
     src.onended = function () { audioDropVoice(v); };
@@ -2644,11 +2679,16 @@ export function startRuntime() {
       v.src.stop(at + fade * 2.5);
     } catch (err) { /* ignore */ }
     clearTimeout(v.endTimer);
+    // At the stop: the take notes where it ended and the key's glow goes out.
+    // Its nodes stay connected until the fade has finished (src.onended, or this
+    // fallback), so the release is heard instead of being cut off with a click.
+    let stopMs = Math.max(0, (at - ctx.currentTime) * 1000);
     v.endTimer = setTimeout(function () {
       if (v.done) return;
       closeRecEvent(v);
-      audioDropVoice(v);
-    }, Math.max(0, (at - ctx.currentTime) * 1000));
+      refreshGlow(v.pad);
+      v.endTimer = setTimeout(function () { audioDropVoice(v); }, fade * 2500 + 40);
+    }, stopMs);
   }
 
   function audioDropVoice(v) {
@@ -2684,7 +2724,7 @@ export function startRuntime() {
   function audioIsOn(padIndex) {
     if (!au.ctx) return false;
     let t = au.ctx.currentTime + 0.004;
-    return au.voices.some(function (v) { return !v.done && v.pad === padIndex && v.startAt <= t; });
+    return au.voices.some(function (v) { return !v.done && v.pad === padIndex && v.startAt <= t && !(v.stopAt && v.stopAt <= t); });
   }
 
   // Replay is sample-accurate here: every hit is scheduled on the audio clock.
@@ -2703,7 +2743,7 @@ export function startRuntime() {
     renderRec();
     drumsForReplay(state.take, base);
     replay.events.forEach(function (e) {
-      audioPress(e.i, { source: 'replay', dur: e.d, atCtx: base + e.t / 1000 });
+      audioPress(e.i, { source: 'replay', lane: layerOf(e), velocity:hitVelocity(e), dur: e.d, atCtx: base + e.t / 1000 });
       flashDown(e.i, e.d, lead * 1000 + e.t);
     });
     replay.timer = setTimeout(function () {
@@ -2717,7 +2757,7 @@ export function startRuntime() {
   function audioHeads() {
     let ctx = au.ctx;
     let live = ctx ? au.voices.filter(function (v) {
-      return !v.done && v.startAt <= ctx.currentTime && (state.padSrc[v.pad] || 0) === tlSrc;
+      return !v.done && v.startAt <= ctx.currentTime && !(v.stopAt && v.stopAt <= ctx.currentTime) && (state.padSrc[v.pad] || 0) === tlSrc;
     }).slice(-headEls.length) : [];
     let dur = srcDuration();
     let B = selBlock();
@@ -2725,9 +2765,8 @@ export function startRuntime() {
       let v = live[k];
       if (!v || !dur) { head.classList.remove('is-on'); return; }
       let t = voicePos(v, ctx.currentTime);
-      head.style.setProperty('--c', padColor(v.pad));
       if (B && B.i === v.pad) t = B.a + (t - B.a) * B.sx;      // it crosses the block as drawn
-      head.style.left = Math.max(0, t / dur * 100) + '%';
+      placeHead(head, Math.max(0, t / dur), padColor(v.pad));
       head.classList.add('is-on');
     });
     paintWave(live);
@@ -2748,9 +2787,27 @@ export function startRuntime() {
   function mapBuffer() { let ex = srcExtra(); return ex ? ex.buffer : (activeKind === 'au' ? au.buffer : null); }
 
   // Sizes a canvas to its box; returns its pixel ratio, or 0 while it's not on screen.
+  // The box is remembered and kept current by a ResizeObserver: measuring it every
+  // frame, right after the playheads move, would force a layout each time.
+  const canvasBox = new WeakMap();
+  let canvasWatch = null;
+  function canvasSize(cv) {
+    if (!window.ResizeObserver) return { w: cv.clientWidth, h: cv.clientHeight };
+    if (!canvasWatch) {
+      canvasWatch = new ResizeObserver(function (entries) {
+        entries.forEach(function (en) { canvasBox.set(en.target, { w: en.target.clientWidth, h: en.target.clientHeight }); });
+        drawTlWave();
+      });
+    }
+    let b = canvasBox.get(cv);
+    if (!b) canvasWatch.observe(cv);
+    if (!b || !b.w || !b.h) { b = { w: cv.clientWidth, h: cv.clientHeight }; canvasBox.set(cv, b); }
+    return b;
+  }
   function fitCanvas(cv) {
     let dpr = Math.min(2, window.devicePixelRatio || 1);
-    let w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
+    let box = canvasSize(cv);
+    let w = Math.round(box.w * dpr), h = Math.round(box.h * dpr);
     if (!w || !h) return 0;
     if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
     return dpr;
@@ -2800,6 +2857,14 @@ export function startRuntime() {
     return out;
   }
 
+  // Design tokens read once: the wave repaints every frame while keys play, and
+  // getComputedStyle there would force a style recalculation each time.
+  const tokenCache = {};
+  function cssToken(name, fallback) {
+    if (!(name in tokenCache)) tokenCache[name] = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return tokenCache[name] || fallback;
+  }
+
   // live: the voices sounding now (from audioHeads), or null to look them up.
   function paintWave(live) {
     let tw = dom.tlWave;
@@ -2813,20 +2878,34 @@ export function startRuntime() {
     if (dpr) {
       if (!live) {
         let ctx = au.ctx;
-        live = ctx ? au.voices.filter(function (v) { return !v.done && v.startAt <= ctx.currentTime && (state.padSrc[v.pad] || 0) === tlSrc; }) : [];
+        live = ctx ? au.voices.filter(function (v) { return !v.done && v.startAt <= ctx.currentTime && !(v.stopAt && v.stopAt <= ctx.currentTime) && (state.padSrc[v.pad] || 0) === tlSrc; }) : [];
       }
       let w = tw.width, h = tw.height;
       let g = tw.getContext('2d');
       g.clearRect(0, 0, w, h);
-      let css = getComputedStyle(document.documentElement);
-      let quiet = css.getPropertyValue('--ink-3').trim() || '#86847E';
-      let ink = css.getPropertyValue('--ink').trim() || '#F3F3EF';
+      let quiet = cssToken('--ink-3', '#86847E');
+      let ink = cssToken('--ink', '#F3F3EF');
       // Bars sit on a grid tied to the sound, so sliding moves them instead of making them shimmer.
       let total = Math.max(24, Math.round(w / (3 * dpr) * tlView.z));
       let first = Math.floor(tlView.o * total);
       let count = Math.max(0, Math.min(total - first, Math.ceil(total / tlView.z) + 1));
       let bars = waveBars(an, mapBuffer(), total, first, count, 0);
       let bw = w * tlView.z / total;
+      // Tint the actual slice extent, including gaps between trimmed pads.
+      const slices = activeList().filter(i => (state.padSrc[i] || 0) === tlSrc).sort((a,b) => keyTime(a)-keyTime(b));
+      slices.forEach((i,k) => {
+        const start = keyTime(i);
+        const next = k+1 < slices.length ? keyTime(slices[k+1]) : dur;
+        const x = (start/dur - tlView.o) * tlView.z * w;
+        const width = Math.min(next-start, chopLenOf(i)) / dur * tlView.z * w;
+        if (width < 1 || x > w || x+width < 0) return;
+        g.fillStyle = padColor(i);
+        g.globalAlpha = state.selected === i ? .18 : .095;
+        g.fillRect(x,0,width,h);
+        g.globalAlpha = .8;
+        g.fillRect(x,h-3*dpr,width,3*dpr);
+      });
+      g.globalAlpha = 1;
       let runs = live.map(function (v) {
         let a = v.rev ? v.offset + v.chop : v.offset;
         let b = voicePos(v, au.ctx.currentTime);
@@ -2882,7 +2961,7 @@ export function startRuntime() {
     let w = cv.width, h = cv.height;
     let g = cv.getContext('2d');
     g.clearRect(0, 0, w, h);
-    g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--ink-3').trim() || '#86847E';
+    g.fillStyle = cssToken('--ink-3', '#86847E');
     g.globalAlpha = 0.5;
     let sw = w / mapEnd;
     let n = Math.max(24, Math.floor(sw / (2 * dpr)));
@@ -3170,6 +3249,8 @@ export function startRuntime() {
   }
 
   async function restoreExtras(saved, padSrc) {
+    const session = ++restoreGeneration;
+    restoringSounds = true;
     extras.length = 0;
     state.padSrc.fill(0);
     let map = {};
@@ -3180,6 +3261,7 @@ export function startRuntime() {
       let buffer;
       try { buffer = await decodeAudio(audioCtx(), got.bytes); } catch (err) { continue; }
       let analysis = await auAnalyze(buffer);
+      if (session !== restoreGeneration) return;
       extras.push({
         id: s.id, title: s.title, buffer: buffer, analysis: analysis,
         origin: got.origin, blob: got.blob, mime: got.mime,
@@ -3188,6 +3270,7 @@ export function startRuntime() {
       });
       map[j + 1] = extras.length;
     }
+    if (session !== restoreGeneration) return;
     padSrc.forEach(function (v, p) { state.padSrc[p] = map[v] || 0; });
     extras.forEach(function (ex, j) { if (ex.kit) ex.caps = extraKitCaps(ex, j + 1); });
     // Bass & keys: its keycap names, from the key in its title.
@@ -3203,8 +3286,9 @@ export function startRuntime() {
         });
       } catch (err) { /* names are a nicety */ }
     }
+    if (session !== restoreGeneration) return;
+    restoringSounds = false;
     afterExtrasChange();
-    saveSoon();   // persist the restored extras so a reload right after this cannot lose them
   }
 
   /* ---------- source tabs above the key map ---------- */
@@ -3457,6 +3541,7 @@ export function startRuntime() {
   }
 
   function auLoadBuffer(buffer, analysis, meta) {
+    lastPitch = {};
     clearTimeout(au.loaderTimer);
     stopReplay(true);
     stopAll(true);
@@ -3464,6 +3549,9 @@ export function startRuntime() {
     stopClusterWarmup();
     stopWarmCycle();
     useKind('au');
+    restoreGeneration++;
+    restoringSounds = false;
+    journal.id = '';
     if (meta.bpm >= 40 && meta.bpm <= 240) analysis.bpm = meta.bpm;   // a print knows its tempo
     takeHistory = [];
     laneAuto = true;
@@ -3485,6 +3573,8 @@ export function startRuntime() {
     state.title = meta.title || 'Your sound';
     state.duration = buffer.duration;
     let L = meta.layout;
+    restoreMix(L?.mx);
+    if (Number.isInteger(L?.selected)) state.selected = L.selected;
     kfReset();
     if (L && L.kf) state.keyFx = L.kf.slice();
     setShape(L && L.fx ? L.fx : { c: 0, e: '', s: 0 }, true);
@@ -3497,10 +3587,11 @@ export function startRuntime() {
       auAssign('mix', 0.06);
     }
     au.caps = au.kit ? auKitCaps() : null;
-    let savedTempo = state.take && ((state.take.drums && state.take.drums.bpm) || state.take.bpm);
+    let savedTempo = (state.take && ((state.take.drums && state.take.drums.bpm) || state.take.bpm)) || L?.tempo;
     let tempo = savedTempo || (analysis.bpm >= 70 && analysis.bpm <= 180 ? analysis.bpm : 0);
     if (tempo && !clockOn() && !lk.conn) { metro.bpm = clamp(Math.round(tempo), 40, 220); renderMetro(); }
-    setStarterMode(meta.id === STARTER_ID);
+    updateMixer();
+    setStarterMode(isCrateId(meta.id));
     if (L && L.padSrc) restoreExtras(L.extras || [], L.padSrc);
     pendingLayout = null;
     document.body.classList.remove('is-loading');
@@ -3513,6 +3604,8 @@ export function startRuntime() {
     updateStatusNote();
     requestAnimationFrame(renderWaveImage);
     finishLoader();
+    // A broken share link that fell back to your own sound (or the starter kit) says so too.
+    if (shareInvalid) { shareInvalid = false; toast("That shared link was broken — here's a fresh start", 'warn'); }
     saveNow();
     if (isLocalAu(meta.id) && meta.blob) auStore(meta.id, { blob: meta.blob, mime: meta.mime || '', title: state.title, origin: au.origin, bpm: meta.bpm >= 40 && meta.bpm <= 240 ? meta.bpm : 0 });
     if (bootFromShare) {
@@ -3543,7 +3636,7 @@ export function startRuntime() {
   // Load an au: id (from boot, My samppls or a share link).
   async function loadAudioById(id, title) {
     if (id === AU_SHARED_ID) { loadSharedFile(); return; }
-    if (id === STARTER_ID) { loadStarter(); return; }
+    if (isCrateId(id)) { loadStarter(id); return; }
     let L = pendingLayout && pendingLayout.videoId === id ? pendingLayout : null;
     if (isLocalAu(id)) {
       let rec2 = await auFetchStored(id);
@@ -3631,6 +3724,10 @@ export function startRuntime() {
         (b.xs || []).forEach(function (x) { keep[x.id] = true; });   // extras a saved beat plays
       });
       keep[id] = true;
+      for (const v of versions) {
+        keep[v.data.id] = true;
+        for (const x of v.data.xs || []) keep[x.id] = true;
+      }
       extras.forEach(function (x) { keep[x.id] = true; });   // sounds on the keys right now
       let all = await new Promise(function (res) {
         let out = [];
@@ -3739,7 +3836,16 @@ export function startRuntime() {
     try {
       m.rec = mime ? new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 128000 }) : new MediaRecorder(stream);
     } catch (err) {
-      m.rec = new MediaRecorder(stream);
+      try { m.rec = new MediaRecorder(stream); } catch (err2) { m.rec = null; }
+    }
+    // No recorder at all: let go of the mic, or it stays on with nothing listening.
+    if (!m.rec) {
+      stream.getTracks().forEach(function (t) { t.stop(); });
+      au.mic = null;
+      setAudioSession('playback');
+      setMicUi('idle');
+      toast("This browser can't record — open a file instead", 'warn');
+      return;
     }
     m.rec.ondataavailable = function (e) { if (e.data && e.data.size) m.chunks.push(e.data); };
     m.rec.onstop = function () { micFinish(m); };
@@ -4134,7 +4240,7 @@ export function startRuntime() {
     let at = loop.startCtx + cycle * loop.len + e.t / 1000;
     if (at < au.ctx.currentTime - 0.003) return;
     let dur = Math.max(30, Math.min(e.d || 120, state.take.loopMs + 60));
-    audioPress(e.i, { source: 'loop', dur: dur, atCtx: at });
+    audioPress(e.i, { source: 'loop', lane: layerOf(e), velocity:hitVelocity(e), dur: dur, atCtx: at });
     let delay = Math.max(0, (at - au.ctx.currentTime) * 1000);
     loop.flash.push(setTimeout(function () {
       if (!loop.on) return;
@@ -4261,7 +4367,7 @@ export function startRuntime() {
   const SECTION_MAX = 8;
   const SONG_MAX = 24;
   const SONG_NS = [1, 2, 4, 8, 16];
-  function layerColor(l) { return LANE_COLORS[(Math.max(1, l) - 1) % LANE_COLORS.length]; }
+  function layerColor(l) { return mix[l]?.color || LANE_COLORS[(Math.max(1, l) - 1) % LANE_COLORS.length]; }
   function layerOf(e) { return e.l || 1; }
   function patOf(e) { return e.p || 0; }
   function takeMuted(take) { return (take && take.muted) || []; }
@@ -4793,7 +4899,7 @@ export function startRuntime() {
       s.trim = s.chop;
     }
     let caps = ex ? ex.caps : au.caps;
-    if (caps && caps[i]) s.cap = caps[i];
+    if (caps && caps[i] && !(starterMode && !ex && fx?.len)) s.cap = caps[i];
     if (fx && fx.sx) {
       // Stretched: the chop, made longer or shorter at the same pitch, ready in the cache
       // (made the moment it's set or loaded; until then the key plays as it was).
@@ -4820,7 +4926,7 @@ export function startRuntime() {
     if (own) {
       let ex = extraOf(i);
       let caps = ex ? ex.caps : au.caps;
-      cap = (caps && caps[i]) || 0;
+      cap = starterMode && !ex && f?.len ? 0 : (caps && caps[i]) || 0;
       if (f && f.rev) return kfChopLen(i);
     }
     let len = (f && f.len) || (keyOwnsLen(i) ? 0 : state.length) || cap || kfChopLen(i);
@@ -4902,7 +5008,7 @@ export function startRuntime() {
       comboEvents(t, combo).forEach(function (e) {
         if (e.t >= t.loopMs) return;
         let d = Math.max(CONFIG.MIN_SOUND_MS, Math.max(30, Math.min(e.d || 120, t.loopMs + 60)));
-        hits.push({ i: e.i, l: layerOf(e), at: c * len + e.t / 1000, d: d / 1000 });
+        hits.push({ i: e.i, l: layerOf(e), velocity:hitVelocity(e), at: c * len + e.t / 1000, d: d / 1000 });
       });
     }
     hits.sort(function (a, b) { return a.at - b.at; });
@@ -4928,6 +5034,7 @@ export function startRuntime() {
     arr.hits.forEach(function (h) { if (!spec[h.i]) spec[h.i] = keyVoiceSpec(h.i); });
     return { hits: arr.hits, drums: grooveMod ? arr.drums : [], spec: spec, groove: grooveMod, drumVol: groove.vol,
       sixteenth: arr.sixteenth, swing: arr.swing, sr: 44100,
+      createMixer, mix: cleanMix(mix), bpm: arr.bpm || metro.bpm,
       fx: shape.mod && !shape.mod.isFlat(state.fx) ? state.fx : null, fxBuild: shape.mod ? shape.mod.buildChain : null };
   }
 
@@ -5134,7 +5241,16 @@ export function startRuntime() {
     let looped = has && state.take.loop && activeKind === 'au';
     dom.makeLoop.hidden = !has || looped || activeKind !== 'au';
     dom.arrange.hidden = !looped;
-    dom.stems.hidden = !looped;
+    if (!looped) {
+      document.body.classList.remove('arranging');
+      dom.arrange.setAttribute('aria-expanded','false');
+      dom.arrange.textContent = 'Arrange';
+    }
+    if (dom.stems) dom.stems.hidden = !looped;
+    if (dom.tracksToggleLabel) {
+      let n = has ? studioTracks().length : 0;
+      dom.tracksToggleLabel.textContent = n ? 'Tracks · ' + n : 'Tracks';
+    }
     if (!has) {
       displayedTake = null;
       drawing = false;
@@ -5152,8 +5268,11 @@ export function startRuntime() {
   function showTracks() {
     syncTrackPanel();
     if (hasTakeHits()) {
+      document.body.classList.add('tracks-open');
+      if (dom.tracksToggle) dom.tracksToggle.setAttribute('aria-expanded', 'true');
       studioView('tracks');
       renderLayersSoon();
+      requestAnimationFrame(fitBoard);
     }
   }
 
@@ -5221,7 +5340,7 @@ export function startRuntime() {
       const role = roles?.size === 1 && [...roles][0];
       tracks.push({ id: l, color: layerColor(l), muted: isMuted, live: l === live,
         selected: looped && !laneAuto && l === laneSel && l !== live,
-        name: role ? role.charAt(0).toUpperCase() + role.slice(1) : 'Track ' + l,
+        name: mix[l]?.name || (role ? role.charAt(0).toUpperCase() + role.slice(1) : 'Track ' + l),
         count: hits.length, keys, pattern: looped && l <= LANE_MAX ? PATTERN_NAMES[p] : null,
         next: PATTERN_NAMES[(p + 1) % 4] });
     }
@@ -5276,8 +5395,20 @@ export function startRuntime() {
       t.song.forEach(function (en, j) {
         let wrap = document.createElement('span');
         wrap.className = 'ly-ent' + (playing && loop.songAt === j ? ' is-now' : '') + (en.x ? ' has-drop' : '');
-        wrap.appendChild(lyBtn('songn', 'ly-ent-n', (en.s + 1) + ' ×' + en.n, { 'data-j': String(j), 'aria-label': 'Section ' + (en.s + 1) + ', ' + en.n + ' loops; tap for more', 'data-tip': 'Section ' + (en.s + 1) + ' · ' + en.n + (en.n === 1 ? ' loop' : ' loops') + ' · tap to change' + (en.x ? ' · drums drop on its last bar' : '') }));
+        wrap.draggable = !playing;
+        wrap.style.setProperty('--section',layerColor(en.s+1));
+        wrap.addEventListener('dragstart', e => e.dataTransfer.setData('application/x-samppl-section',String(j)));
+        wrap.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('application/x-samppl-section')) e.preventDefault(); });
+        wrap.addEventListener('drop', e => {
+          const value = e.dataTransfer.getData('application/x-samppl-section');
+          if (!value || playing || Number(value) === j || !t.song[Number(value)]) return;
+          e.preventDefault();
+          t.song.splice(j,0,t.song.splice(Number(value),1)[0]);
+          saveLayeredBeat(); saveSoon(); renderLayerList();
+        });
+        wrap.appendChild(lyBtn('songn', 'ly-ent-n', 'S' + (en.s + 1) + ' · ×' + en.n, { 'data-j': String(j), 'aria-label': 'Section ' + (en.s + 1) + ', ' + en.n + ' loops; tap for more', 'data-tip': 'Section ' + (en.s + 1) + ' · ' + en.n + (en.n === 1 ? ' loop' : ' loops') + ' · tap to change' + (en.x ? ' · drums drop on its last bar' : '') }));
         if (j > 0) wrap.appendChild(lyBtn('songl', 'ly-ent-x', '‹', { 'data-j': String(j), 'aria-label': 'Move earlier' }));
+        if (j+1 < t.song.length) wrap.appendChild(lyBtn('songr', 'ly-ent-x', '›', { 'data-j': String(j), 'aria-label': 'Move later' }));
         wrap.appendChild(lyBtn('songrm', 'ly-ent-x', '×', { 'data-j': String(j), 'aria-label': 'Remove from the song' }));
         songRow.appendChild(wrap);
       });
@@ -5291,14 +5422,13 @@ export function startRuntime() {
     if (!dom.lyHint) return;
     let coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
     if (drawing && !n) {
-      dom.lyHint.textContent = 'Pick a pad and tap an empty spot on a track. Tap Draw to finish.';
+      dom.lyHint.textContent = 'Tap a spot on a track to place ' + keyLabel(state.selected) + '.';
       dom.lyDelete.hidden = true;
       return;
     }
     dom.lyHint.textContent = n
-      ? n + (n === 1 ? ' hit selected' : ' hits selected') + (coarse ? '' : ' · arrows move · Esc clears')
-      : (coarse ? 'Tap a hit to hear it · drag to move · pull its edge to resize'
-                : 'Drag hits to move · pull an edge to resize · drag empty space to select');
+      ? n + (n === 1 ? ' hit selected' : ' hits selected') + (coarse ? '' : ' · arrows move · Del removes')
+      : '';
     dom.lyDelete.hidden = !n;
   }
 
@@ -5409,7 +5539,7 @@ export function startRuntime() {
       const ex = extraOf(i);
       const caps = ex ? ex.caps : au.caps;
       const remaining = (ex ? ex.buffer.duration : state.duration) - keyTime(i);
-      const limit = Math.max(0.03, Math.min(9.99, caps?.[i] || 9.99, remaining));
+      const limit = Math.max(0.03, Math.min(9.99, starterMode && !ex && f?.len ? 9.99 : caps?.[i] || 9.99, remaining));
       const len = Math.min(limit, chopLenOf(i));
       editor.shape = { st: f?.st || 0, sx: Math.round((f?.sx || 1) * 100), len,
         limit: Number(limit.toFixed(2)), maxStretch: Math.max(100, Math.min(400, Math.floor(995 / Math.max(0.05, len)))) };
@@ -5417,7 +5547,415 @@ export function startRuntime() {
     workspace.setState({ editor });
   }
 
+  // Project history stores edits, not copies of the decoded audio. Keep buffer
+  // references for removed sounds so undo never needs another network request.
+  const journal = { id: '', past: [], next: [], current: null, busy: false, gesture: false };
+  let restoringSounds = false, restoreGeneration = 0;
+  const VERSION_KEY = 'samppl.versions.1';
+  let versions = [], vibration = false, performanceMode = false;
+  try {
+    const list = JSON.parse(localStorage.getItem(VERSION_KEY) || '[]');
+    if (Array.isArray(list)) versions = list.filter(v => v?.data?.id && v.time);
+    vibration = localStorage.getItem('samppl.haptic') === '1';
+  } catch { /* Storage is optional. */ }
+  function snapshot() {
+    const json = JSON.stringify({ times: state.times, origTimes: state.origTimes, padSrc: state.padSrc,
+      keyFx: state.kfFor === state.videoId ? state.keyFx : null, fx: state.fx, take: state.take,
+      layout: state.layout, length: state.length, bpm: metro.bpm, mix,
+      sounds: extras.map(x => [x.id, x.times]) });
+    return { json, selected: state.selected, sounds: extras.map(x => ({ ...x, times: x.times.slice() })) };
+  }
+  function remember() {
+    if (SITE_MODE === 'landing' || !state.duration || !state.videoId || journal.busy || restoringSounds ||
+        rec.status !== 'idle' || loop.overdub || journal.gesture) return;
+    const next = snapshot();
+    if (journal.id !== state.videoId) {
+      journal.id = state.videoId;
+      journal.past = [];
+      journal.next = [];
+    } else if (journal.current) {
+      if (next.json === journal.current.json) return;
+      journal.past.push(journal.current);
+      if (journal.past.length > 40) journal.past.shift();
+      journal.next = [];
+    }
+    journal.current = next;
+    refreshDesk();
+  }
+  function navigateHistory(forward) {
+    if (rec.status !== 'idle' || loop.overdub || !state.duration || restoringSounds) return;
+    journal.gesture = false;
+    remember();
+    const item = (forward ? journal.next : journal.past).pop();
+    if (!item) return;
+    journal.busy = true;
+    try {
+      stopReplay(true);
+      stopAll(true);
+      (forward ? journal.past : journal.next).push(journal.current);
+      const { mix: mx, bpm, sounds, fx, ...rest } = JSON.parse(item.json);
+      Object.assign(state, rest);
+      state.selected = item.selected;
+      state.kfFor = state.videoId;
+      extras.splice(0, extras.length, ...item.sounds.map(x => ({ ...x, times:x.times.slice() })));
+      tlSrc = state.padSrc[state.selected] || 0;
+      metro.bpm = bpm;
+      restoreMix(mx);
+      setShape(fx || {}, true);
+      laneAuto = true;
+      takeHistory = [];
+      roll?.clearSelection();
+      renderMetro();
+      refreshProject();
+      journal.current = snapshot();
+    } finally { journal.busy = false; }
+    refreshDesk();
+  }
+  function refreshProject() {
+    computeAffinity();
+    renderBoard();
+    renderTimeline();
+    renderSegs();
+    renderRec();
+    renderLayersSoon();
+    if (activeKind !== 'au') { parkVoicesInitial(true); resetWarmState(); startClusterWarmup(); }
+    if (state.take?.beatId) saveLayeredBeat();
+    saveSoon();
+    requestAnimationFrame(fitBoard);
+  }
+  function storeVersion(data, name) {
+    const time = Date.now();
+    const saved = { data, time, name: name || 'Auto save', auto: !name };
+    // One recent recovery point per sound, alongside named copies.
+    const next = [saved, ...versions.filter(v => name || !v.auto || v.data.id !== data.id)].slice(0, 12);
+    try {
+      localStorage.setItem(VERSION_KEY, JSON.stringify(next));
+      versions = next;
+      refreshDesk();
+    } catch { if (name) toast('Storage is full. Export your work before closing.', 'warn'); }
+  }
+  async function restoreVersion(time) {
+    const saved = versions.find(v => v.time === time);
+    const L = normalizeLayout(saved?.data);
+    if (!L) return;
+    if (isLocalAu(L.videoId) && L.videoId !== STARTER_ID && !(await auFetchStored(L.videoId))?.blob) {
+      toast('The audio for this version is no longer on this device.', 'warn');
+      return;
+    }
+    saveNow();
+    if (state.videoId === L.videoId && state.duration) storeVersion(projectData());
+    workbench.getState().open(null);
+    pendingLayout = L;
+    autoPlayTake = false;
+    explicitOpen = true;
+    journal.id = '';
+    if (isCrateId(L.videoId)) state.videoId = L.videoId;
+    state.layout = L.layout;
+    state.length = L.length;
+    loadSong(L.videoId, L.title);
+  }
+  function studioTracks() {
+    const t = state.take;
+    const ids = [...new Set((t?.events || []).map(layerOf))].sort((a,b) => a-b);
+    const labels = workspace.getState().timeline?.tracks;
+    const rows = ids.map(id => ({ id:String(id), name: mix[id]?.name || labels?.find(l => l.id === id)?.name || 'Track ' + id,
+      color: layerColor(id), mute: takeMuted(t).includes(id) }));
+    if (t?.drums) rows.push({ id:'drums', name:'Drums', color:'var(--pop-orange)', mute:!!t.dm });
+    return rows;
+  }
+  let lastPitch = {};
+  function padPitch(buffer, i) {
+    const at = keyTime(i), len = chopLenOf(i);
+    if (lastPitch.buffer !== buffer || lastPitch.at !== at || lastPitch.len !== len) {
+      const rate = buffer.sampleRate;
+      const pcm = buffer.getChannelData(0).subarray(Math.floor((at+Math.min(.02,len*.1))*rate),Math.floor((at+len)*rate));
+      lastPitch = {buffer, at, len, note:pitchClass(pcm,rate)};
+    }
+    return lastPitch.note;
+  }
+  function readDesk() {
+    const ex = extraOf(state.selected);
+    const src = ex || au;
+    const own = kfOwnKey(state.selected) && state.duration;
+    const keys = own ? activeList().filter(i => extraOf(i) === ex || (!extraOf(i) && !ex)) : [];
+    const pads = keys.map(i => ({ i, label:keyLabel(i), color:padColor(i), at:keyTime(i),
+      length:Math.min(9.99, chopLenOf(i), src.buffer.duration - keyTime(i)), pitch:kfx(i)?.st || 0 }));
+    const t = state.take;
+    const bpm = takeBpm();
+    const detected = Math.round(src.analysis?.bpm || 0);
+    return { source: state.videoId, ready: !!state.duration, local: activeKind === 'au', starter: starterMode && !ex,
+      title: ex?.title || state.title, selected: state.selected, pads, duration: own ? src.buffer.duration : 0,
+      peaks: src.analysis?.peaks, candidates: src.analysis?.cands || [], fx:state.fx || { c:0, e:'', s:0 },
+      undo: !!journal.past.length, redo: !!journal.next.length, playing: loop.on || replay.on, recording: rec.status !== 'idle' || loop.overdub,
+      hasBeat: hasTakeHits(), looped: !!t?.loop, song: !!(t && songPlan(t)), bpm, detected,
+      scaleKey: xp.keyFor === state.videoId ? xp.key : '', groove: (detected || bpm) >= 125 ? 'house' : (detected || bpm) < 80 ? 'trap' : (detected || bpm) < 95 ? 'lofi' : 'boombap',
+      beats: Math.max(1, Math.round((t?.loopMs || t?.ms || 0) * bpm / 60000)),
+      pitch:own && workbench.getState().page === 'Chop' ? padPitch(src.buffer,state.selected) : -1,
+      mix, solo, tracks: studioTracks(),
+      needsConsent: au.origin === 'file' && !attested(state.videoId), performance:performanceMode, vibrate:vibration,
+      folderSupported: folderSupported(), folderName: xp.dirName || '' };
+  }
+  function setPerformance(on) {
+    performanceMode = on;
+    document.body.classList.toggle('performing', on);
+    if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    if (on && document.fullscreenEnabled) document.documentElement.requestFullscreen().catch(() => {});
+    requestAnimationFrame(() => { fitBoard(); drawTlWave(); renderLayersSoon(); });
+    refreshDesk();
+  }
+
+  function trackCommand(cmd, id, dest) {
+    const t = state.take;
+    if (!t || activeKind !== 'au' || loop.overdub) return;
+    if (cmd === 'mute') {
+      if (id === 'drums') toggleDrumLane(); else toggleMuteLayer(+id);
+      refreshDesk();
+      return;
+    }
+    if (cmd === 'solo') { solo = solo === id ? '' : id; updateMixer(); refreshDesk(); return; }
+    const lane = +id;
+    if (!lane) return;
+    const hits = t.events.filter(e => layerOf(e) === lane);
+    if (!hits.length) return;
+    stopReplay(true);
+    if (cmd === 'human') {
+      mix[lane] = {...mix[lane],feel:true};
+      for (const e of hits) {
+        e.t = clamp(e.t + Math.round((Math.random() - .5) * 26), 0, Math.max(0, (t.loopMs || t.ms) - 30));
+        e.d = Math.max(30, Math.round(e.d * (.94 + Math.random() * .12)));
+      }
+    } else if (cmd === 'vary') {
+      const shift = Math.round(30000 / takeBpm());
+      for (const e of hits) e.t = (e.t + shift) % (t.loopMs || t.ms);
+      if (hits.length > 2) {
+        const first = hits[0].i;
+        hits.forEach((e,k) => e.i = k+1 < hits.length ? hits[k+1].i : first);
+      }
+    } else {
+      const other = +dest;
+      if (!other || other === lane) return;
+      if (cmd === 'copy') {
+        if (t.events.length + hits.length > CONFIG.REC_MAX_EVENTS || laneHits(t,other)) return;
+        t.events.push(...hits.map(e => ({...e,l:other})));
+        mix[other] = {...mix[lane],name:((mix[lane]?.name || 'Track ' + lane) + ' copy').slice(0,24), color:undefined};
+      } else if (cmd === 'merge') {
+        for (const e of hits) e.l = other;
+        delete mix[lane];
+      } else if (cmd === 'swap') {
+        for (const e of t.events) {
+          const l = layerOf(e);
+          if (l === lane) e.l = other;
+          else if (l === other) e.l = lane;
+        }
+        [mix[lane],mix[other]] = [mix[other],mix[lane]];
+      }
+      const swap = cmd === 'swap';
+      const map = n => n === lane ? other : n === other ? lane : n;
+      for (const part of [t,...(t.sections || [])]) {
+        const mute = part === t ? 'muted' : 'mu';
+        const pick = part === t ? 'pick' : 'pk';
+        if (part[mute]) part[mute] = swap ? part[mute].map(map) : part[mute].filter(n => n !== (cmd === 'copy' ? other : lane));
+        const p = part[pick];
+        if (p) {
+          while (p.length < Math.max(lane,other)) p.push(0);
+          if (swap) [p[lane-1],p[other-1]] = [p[other-1],p[lane-1]];
+          else if (cmd === 'copy') p[other-1] = p[lane-1];
+          else p[lane-1] = 0;
+        }
+      }
+      restoreMix(mix);
+      laneAuto = true;
+    }
+    t.events.sort((a,b)=>a.t-b.t);
+    afterTakeEdit(true);
+    refreshDesk();
+  }
+  async function bounce({ target, rate, bits, from, to, fade }) {
+    if (!exportable() || ![44100,48000].includes(rate) || ![16,24].includes(bits)) throw Error('Select a sound first.');
+    const id = state.videoId;
+    const [song, , drums, key] = await Promise.all([loadMod('song'), shapeLoad(), loadMod('groove'), soundKey()]);
+    if (state.videoId !== id) throw Error('The sound has changed. Try again.');
+    const t = state.take;
+    const bpm = takeBpm();
+    let arr, name, offset = 0, duration;
+    if (target === 'Pad') {
+      const i = state.selected;
+      const spec = keyVoiceSpec(i);
+      if (kfx(i)?.sx && !spec.sx) throw Error('Stretch is still processing. Try again in a moment.');
+      duration = (spec.sx ? spec.trim : chopLenOf(i)) / spec.rate;
+      arr = { hits:[{ i, l:1, at:0, d:duration }], drums:[], bpm };
+      name = 'Pad ' + keyLabel(i);
+    } else {
+      if (!t?.events.length) throw Error('Record a beat first.');
+      arr = compileArrangement(t.loop ? t : {...t,loopMs:t.ms}, target === 'Song', 0);
+      if (!arr.hits.length && !arr.drums.length) throw Error('Unmute a track first.');
+      if (arr.total > 360) throw Error('Shorten the song to six minutes or less.');
+      name = target;
+      duration = arr.total;
+      if (target === 'Region') {
+        offset = (from - 1) * 60 / bpm;
+        duration = Math.min(arr.total, to * 60 / bpm) - offset;
+        if (!(duration > 0)) throw Error('Choose a region inside the beat.');
+        name = 'Beats ' + from + '-' + to;
+      }
+    }
+    const opts = renderOpts(arr, drums);
+    if (arr.hits.some(h => kfx(h.i)?.sx && !opts.spec[h.i]?.sx)) throw Error('Stretch is still processing. Please retry.');
+    const result = await song.renderTimeline({ ...opts, sr:rate, len:offset+duration, limit:true });
+    const frames = Math.min(result.length - Math.round(offset*rate), Math.round(duration*rate));
+    const out = audioCtx().createBuffer(2, frames, rate);
+    for (let c=0;c<2;c++) out.copyToChannel(result.getChannelData(c).subarray(Math.round(offset*rate),Math.round(offset*rate)+frames),c);
+    if (fade) fadeEdges(out);
+    const base = xp.mod.baseName(soundName(), bpm, key);
+    const bytes = song.encodeWav(out, { title:name, key, bpm, bits, oneShot:target==='Pad',
+      beats:Math.round(duration*bpm/60), loop:target==='Loop' || target==='Region' ? [0,frames] : undefined });
+    downloadBlob(new Blob([bytes], { type:'audio/wav' }), base + ' - ' + name + '.wav');
+  }
+
+  function deskAction(action, arg) {
+    const i = state.selected;
+    const ex = extraOf(i);
+    const src = ex || au;
+    const times = ex ? ex.times : state.times;
+    if (action === 'perform') return setPerformance(!performanceMode);
+    if (action === 'vibrate') {
+      vibration = !vibration;
+      try { localStorage.setItem('samppl.haptic', vibration ? '1' : '0'); } catch { /* optional */ }
+      if (vibration) navigator.vibrate?.(12);
+      return refreshDesk();
+    }
+    if (action === 'undo' || action === 'redo') return navigateHistory(action === 'redo');
+    if (action === 'versions') return restoreVersion(arg);
+    if (action === 'copyVersion') {
+      return storeVersion(projectData(), arg.trim().slice(0,40) || 'Copy');
+    }
+    if (action === 'play') {
+      if (loop.on || replay.on) stopReplay();
+      else if (state.take) playTake();
+      else hearKey(i);
+      return refreshDesk();
+    }
+    if (action === 'listen') { selectPad(arg); hearKey(arg); refreshDesk(); return; }
+    if (action === 'analyze' && exportable()) { soundKey().then(refreshDesk).catch(() => {}); return; }
+    if (action === 'attest') { attest(state.videoId); return refreshDesk(); }
+    if (action === 'track') return trackCommand(arg.cmd,arg.id,arg.dest);
+    if (action === 'mix') {
+      mix = cleanMix({...mix,[arg.id]:{...mix[arg.id], ...arg.value}});
+      updateMixer();
+      if ('name' in arg.value || 'color' in arg.value) renderLayersSoon();
+      saveSoon();
+      refreshDesk();
+      return;
+    }
+    if (action === 'commitMix') {
+      solo = '';
+      bypassShape = false;
+      updateMixer();
+      shapeApply();
+      if (state.take?.beatId) saveLayeredBeat();
+      saveSoon();
+      return;
+    }
+    if (action === 'shape') {
+      bypassShape = false;
+      updateMixer();
+      setShape(arg);
+      refreshDesk();
+      return;
+    }
+    if (action === 'bypass') {
+      bypassShape = arg;
+      updateMixer();
+      shapeApply();
+      return;
+    }
+    if (action === 'groove' && activeKind === 'au') {
+      if (state.take?.loop) addDrumLane(arg);
+      else { if (groove.on) stopDrums(); startDrums({pattern:arg}); }
+      refreshDesk();
+      return;
+    }
+    if (action === 'arrange') {
+      workbench.getState().open(null);
+      studioView('tracks');
+      document.body.classList.add('arranging');
+      if (dom.arrange.getAttribute('aria-expanded') !== 'true') dom.arrange.click();
+      requestAnimationFrame(renderLayersSoon);
+      return;
+    }
+    if (action === 'package') {
+      if (arg === 'Folder') { pickFolder().then(refreshDesk); return; }
+      workbench.getState().open(null);
+      if (arg === 'Kit') exportKit();
+      if (arg === 'Stems') exportTrackouts();
+      if (arg === 'MIDI') exportMidi();
+      return;
+    }
+    if (!kfOwnKey(i) || !src.buffer) return;
+    if (action === 'fit') {
+      const factor = arg * 240 / takeBpm() * kfRate(i) / chopLenOf(i);
+      setStretch(i, factor);
+      afterKeyShape(i);
+      refreshDesk();
+      return;
+    }
+    if (action === 'instrument') {
+      const keys = activeList().filter(k => extraOf(k) === ex);
+      const tones = intervals(arg.scale, keys.length, arg.shift);
+      const start = keyTime(i), length = chopLenOf(i);
+      const base = kfx(i);
+      keys.forEach((k,n) => {
+        times[k] = start;
+        kfSet(k,{st:tones[n],len:length,sx:base?.sx || 0,rev:!!base?.rev,ring:true});
+      });
+      state.selected = keys[0];
+    } else if (action === 'chop') {
+      arg.forEach(({ index, start, end }) => {
+        if (extraOf(index) !== ex) return;
+        times[index] = round(clamp(start,0,src.buffer.duration-.03),3);
+        kfSet(index,{len:end-start,sx:0,st:0,rev:false,ring:false});
+      });
+      state.selected = arg[0].index;
+    } else if (action === 'audition') {
+      const ctx = audioCtx();
+      if (!ctx) return;
+      if (src.preview) { try { src.preview.stop(); } catch { /* finished */ } }
+      const node = ctx.createBufferSource(), volume = ctx.createGain();
+      const length = Math.min(9.99, arg.end - arg.start);
+      if (!(length > 0)) return;
+      node.buffer = src.buffer;
+      node.connect(volume).connect(mixer.channel('1'));
+      volume.gain.setValueAtTime(0,ctx.currentTime);
+      volume.gain.linearRampToValueAtTime(1,ctx.currentTime+.003);
+      volume.gain.setValueAtTime(1,ctx.currentTime+Math.max(.004,length-.008));
+      volume.gain.linearRampToValueAtTime(0,ctx.currentTime+length);
+      node.start(0,arg.start,length);
+      node.onended = () => { volume.disconnect(); if (src.preview === node) src.preview = null; };
+      src.preview = node;
+      return;
+    } else if (action === 'endPreview') {
+      if (src.preview) { try { src.preview.stop(); } catch { /* finished */ } }
+      return;
+    } else return;
+    refreshProject();
+    refreshDesk();
+    hearKey(state.selected);
+  }
+
   function bindStudio() {
+    workbench.setState({ bridge:{read:readDesk, run:deskAction, bounce, peak:id => mixer?.peak(id) || 0} });
+    document.addEventListener('pointerdown', e => {
+      if (e.target.closest('input[type=range],.fx-xy,.tl-track')) journal.gesture = true;
+    }, true);
+    function finishGesture() {
+      if (!journal.gesture) return;
+      journal.gesture = false;
+      queueMicrotask(remember);
+    }
+    document.addEventListener('pointerup', finishGesture, true);
+    document.addEventListener('pointercancel', finishGesture, true);
+    document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && performanceMode) setPerformance(false); });
+    window.addEventListener('pagehide', saveNow);
     document.body.classList.add('studio');
     studioView('sound');
     workspace.setState({ selectView: studioView, startStep, actions: {
@@ -5478,9 +6016,20 @@ export function startRuntime() {
     });
     dom.arrange.addEventListener('click', function () {
       dom.arrange.setAttribute('aria-expanded', String(dom.arrange.getAttribute('aria-expanded') !== 'true'));
+      document.body.classList.toggle('arranging', dom.arrange.getAttribute('aria-expanded') === 'true');
+      dom.arrange.textContent = document.body.classList.contains('arranging') ? 'Done' : 'Arrange';
+      requestAnimationFrame(fitBoard);
       renderLayerList();
+      renderLayersSoon();
     });
-    dom.stems.addEventListener('click', exportTrackouts);
+    if (dom.tracksToggle) dom.tracksToggle.addEventListener('click', function () {
+      let open = !document.body.classList.contains('tracks-open');
+      document.body.classList.toggle('tracks-open', open);
+      dom.tracksToggle.setAttribute('aria-expanded', String(open));
+      if (open) renderLayersSoon();
+      requestAnimationFrame(fitBoard);
+    });
+    if (dom.stems) dom.stems.addEventListener('click', exportTrackouts);
     document.addEventListener('pointerdown', function (e) {
       if (!e.target.closest('#omnibox, #barSong')) showSearch(false);
     });
@@ -5505,7 +6054,7 @@ export function startRuntime() {
     if (on) {
       renderExportItems();
       let hits = hasTakeHits();
-      dom.shareMidiItem.hidden = !hits;
+      if (dom.shareMidiItem) dom.shareMidiItem.hidden = !hits;
       if (dom.shareRemixItem) {
         dom.shareRemixItem.hidden = !hits;
         let ok = remixAllowed();
@@ -5519,7 +6068,7 @@ export function startRuntime() {
     }
   }
 
-  function fileTitle() { return state.videoId === STARTER_ID ? 'starter kit' : (songOnly(state.title) || state.title || 'beat'); }
+  function fileTitle() { return isCrateId(state.videoId) ? (state.title || 'samppl crate') : (songOnly(state.title) || state.title || 'beat'); }
 
   // Where a song key lives in the original: a link that opens the song at that moment.
   function sourceUrl(i) {
@@ -5896,7 +6445,7 @@ export function startRuntime() {
     let own = exportable();
     if (dom.shareVideoItem) dom.shareVideoItem.hidden = !own;
     if (dom.shareKitItem) dom.shareKitItem.hidden = !own;
-    if (dom.shareKeyItem) dom.shareKeyItem.hidden = !own;
+    if (dom.shareKeyItem) dom.shareKeyItem.hidden = !own || !!extraOf(state.selected);
     if (dom.shareKeySub) dom.shareKeySub.textContent = 'Key ' + keyLabel(state.selected) + ' as a 48 kHz / 24-bit WAV';
     if (dom.shareFolderItem) dom.shareFolderItem.hidden = !own || !folderSupported();
     if (dom.shareFolderSub) dom.shareFolderSub.textContent = xp.dir ? 'Exports go to "' + xp.dirName + '"' : 'Pick your DAW\'s sample folder once';
@@ -5921,7 +6470,7 @@ export function startRuntime() {
 
   function cssColor(c) {
     let m = /^var\((--[a-z0-9-]+)\)$/i.exec(c || '');
-    return m ? (getComputedStyle(document.documentElement).getPropertyValue(m[1]).trim() || '#FF5FA8') : (c || '#FF5FA8');
+    return m ? cssToken(m[1], '#FF5FA8') : (c || '#FF5FA8');
   }
 
   const storyHost = {
@@ -6131,7 +6680,7 @@ export function startRuntime() {
     if (same) {
       if (L.hasTimes) state.times = L.times.map(function (t) { return round(clamp(t, 0, Math.max(0, state.duration - 0.2)), 2); });
       state.take = L.take || null;
-      if (L.hasTimes) { kfReset(); if (L.kf) state.keyFx = L.kf.slice(); setShape(L.fx || { c: 0, e: '', s: 0 }, true); }
+      if (L.hasTimes) { kfReset(); if (L.kf) state.keyFx = L.kf.slice(); restoreMix(L.mx); setShape(L.fx || { c: 0, e: '', s: 0 }, true); }
       takeHistory = [];
       renderBoard();
       renderTimeline();
@@ -6213,6 +6762,7 @@ export function startRuntime() {
       if (s.dr) body.data.dr = s.dr;
       if (s.kf) body.data.kf = s.kf;
       if (s.fx) body.data.fx = s.fx;
+      if (s.mx) body.data.mx = s.mx;
       let r = await api('POST', '/api/daily/flips', body);
       if (r.ok && r.data && r.data.id) return { id: r.data.id };
       if (r.status === 0) return { error: 'network' };
@@ -6323,7 +6873,7 @@ export function startRuntime() {
       dom.shareRemixSub.textContent = remixHint(ok);
     });
     dom.shareVideoItem.addEventListener('click', openStory);
-    dom.shareMidiItem.addEventListener('click', function () { toggleShareMenu(false); exportMidi(); });
+    if (dom.shareMidiItem) dom.shareMidiItem.addEventListener('click', function () { toggleShareMenu(false); exportMidi(); });
     if (dom.shareKitItem) dom.shareKitItem.addEventListener('click', function () { toggleShareMenu(false); exportKit(); });
     if (dom.shareKeyItem) dom.shareKeyItem.addEventListener('click', function () { toggleShareMenu(false); exportKeyWav(); });
     if (dom.shareFolderItem) dom.shareFolderItem.addEventListener('click', function () { toggleShareMenu(false); pickFolder(); });
@@ -6379,6 +6929,7 @@ export function startRuntime() {
       else if (act === 'songplay') playSong();
       else if (act === 'songn') songCycleN(j);
       else if (act === 'songl') songMove(j, -1);
+      else if (act === 'songr') songMove(j, 1);
       else if (act === 'songrm') songRemove(j);
       else if (act === 'songadd') songAdd();
       else if (act === 'songrec') toggleSongRec();
@@ -6430,6 +6981,7 @@ export function startRuntime() {
       if (kf) b.kf = kf; else delete b.kf;
       let fxc = shapeCode(state.fx);
       if (fxc) b.fx = fxc; else delete b.fx;
+      if (Object.keys(mix).length) b.mx = cleanMix(mix); else delete b.mx;
       writeBeats(list);
       cloudPush(b);
       renderBeatsCount();
@@ -6652,7 +7204,16 @@ export function startRuntime() {
     kr.stream = stream;
     kr.chunks = [];
     let mime = pickRecMime();
-    try { kr.rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream); } catch (err) { kr.rec = new MediaRecorder(stream); }
+    try { kr.rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream); } catch (err) {
+      try { kr.rec = new MediaRecorder(stream); } catch (err2) { kr.rec = null; }
+    }
+    if (!kr.rec) {
+      stream.getTracks().forEach(function (t) { t.stop(); });
+      kr.stream = null;
+      setAudioSession('playback');
+      toast("This browser can't record — open a file instead", 'warn');
+      return;
+    }
     kr.rec.ondataavailable = function (e) { if (e.data && e.data.size) kr.chunks.push(e.data); };
     kr.rec.onstop = keyRecFinish;
     kr.rec.start(100);
@@ -6698,7 +7259,6 @@ export function startRuntime() {
     }
   }
   // Stretch ×2: the key's chop, twice as long at the same pitch (own sounds only).
-  function keyIsOwn(i) { return activeKind === 'au' || !!extraOf(i); }
   function renderKeyRec() {
     if (!dom.keyRecBtn) return;
     dom.keyRecBtn.classList.toggle('is-rec', kr.on);
@@ -7264,6 +7824,16 @@ export function startRuntime() {
     state.title = title || (kindOf(videoId) === 'sc' ? 'SoundCloud track' : 'YouTube video');
     state.duration = 0;
     useKind(kindOf(videoId));
+    restoreGeneration++;
+    restoringSounds = false;
+    journal.id = '';
+    extras.length = 0;
+    state.padSrc.fill(0);
+    tlSrc = 0;
+    kfReset();
+    if (pendingLayout?.kf) state.keyFx = pendingLayout.kf.slice();
+    setShape(pendingLayout?.fx || {}, true);
+    restoreMix(pendingLayout?.mx);
     syncEditor();
     syncTrackPanel();
     loadFailed = false;
@@ -7344,6 +7914,7 @@ export function startRuntime() {
     // A ?spread= test always places fresh keys (except for a shared beat).
     if (OPT_SPREAD && !bootFromShare) pendingLayout = null;
     if (pendingLayout && pendingLayout.videoId === state.videoId) {
+      if (Number.isInteger(pendingLayout.selected)) state.selected = pendingLayout.selected;
       state.times = pendingLayout.times.map(function (t) { return round(clamp(t, 0, Math.max(0, duration - 0.2)), 2); });
       state.origTimes = (pendingLayout.origTimes || pendingLayout.times).map(function (t) { return round(clamp(t, 0, Math.max(0, duration - 0.2)), 2); });
       if (pendingLayout.take) state.take = pendingLayout.take;
@@ -7597,6 +8168,14 @@ export function startRuntime() {
 
   function onKeyDown(event) {
     if (dom.splitDialog && dom.splitDialog.open) return;
+    if (!isTyping(event.target) && !modalOpen && SITE_MODE !== 'landing' && (event.ctrlKey || event.metaKey) && ['z','y'].includes(event.key.toLowerCase())) {
+      event.preventDefault();
+      navigateHistory(event.shiftKey || event.key.toLowerCase() === 'y');
+      return;
+    }
+    if (workbench.getState().page && (isTyping(event.target) || event.key === 'Escape' || event.key === 'Enter' || event.key === ' ')) return;
+    if (event.key === 'Escape' && performanceMode) { setPerformance(false); return; }
+    if (event.key === 'Escape' && document.body.classList.contains('arranging')) { dom.arrange.click(); return; }
     if (modalOpen) {
       if (event.key === 'Escape') { event.preventDefault(); closeBeats(); closeAuth(); }
       return;
@@ -7838,6 +8417,7 @@ export function startRuntime() {
     livePress(padIndex);
   }
 
+  const padHolds = new Map();
   function onPadPointerDown(event) {
     let button = event.currentTarget;
     let padIndex = Number(button.getAttribute('data-pad'));
@@ -7845,9 +8425,16 @@ export function startRuntime() {
     event.preventDefault();
     try { button.setPointerCapture(event.pointerId); } catch (err) { /* ignore */ }
     startPointerPad(event.pointerId, padIndex);
+    if (event.pointerType === 'touch') {
+      if (vibration) navigator.vibrate?.(9);
+      if (!performanceMode && rec.status === 'idle' && !loop.overdub && window.innerWidth <= 900) {
+        padHolds.set(event.pointerId, setTimeout(() => { selectPad(padIndex); studioView('edit'); }, 620));
+      }
+    }
   }
 
   function onPadPointerUp(event) {
+    clearTimeout(padHolds.get(event.pointerId)); padHolds.delete(event.pointerId);
     let padIndex = downPointers[event.pointerId];
     if (padIndex === undefined) return;
     delete downPointers[event.pointerId];
@@ -7856,6 +8443,7 @@ export function startRuntime() {
   }
 
   function onPadPointerCancel(event) {
+    clearTimeout(padHolds.get(event.pointerId)); padHolds.delete(event.pointerId);
     let padIndex = downPointers[event.pointerId];
     if (padIndex === undefined) return;
     delete downPointers[event.pointerId];
@@ -7902,6 +8490,7 @@ export function startRuntime() {
     row.type = 'button';
     let img = document.createElement('img');
     img.src = item.thumb || thumbUrl(item.id);
+    img.onerror = function () { img.style.visibility = 'hidden'; };   // offline or blocked: the plain tile, not a broken-image mark
     img.alt = '';
     img.loading = 'lazy';
     img.referrerPolicy = 'no-referrer';
@@ -7926,7 +8515,28 @@ export function startRuntime() {
   function showPicks() {
     panelShowsResults = false;
     dom.omniPanel.textContent = '';
-    dom.omniPanel.appendChild(el('div', 'panel-label', 'Try one of these'));
+    dom.omniPanel.appendChild(el('div', 'panel-label', 'Cleared crates · full FX & WAV export'));
+    let grid = el('div', 'omni-crates');
+    BUILT_IN_CRATES.forEach(function (c) {
+      let btn = el('button', 'omni-crate' + (state.videoId === c.id ? ' is-on' : ''));
+      btn.type = 'button';
+      btn.style.setProperty('--c', c.color);
+      btn.appendChild(el('b', null, c.short));
+      btn.appendChild(el('small', null, c.meta));
+      btn.addEventListener('click', function () {
+        clearTimeout(searchTimer);
+        latestQuery = '';
+        closePanel();
+        showSearch(false);
+        explicitOpen = true;
+        pendingLayout = null;
+        state.videoId = c.id;
+        loadStarter(c.id);
+      });
+      grid.appendChild(btn);
+    });
+    dom.omniPanel.appendChild(grid);
+    dom.omniPanel.appendChild(el('div', 'panel-label', 'Songs · play & share links'));
     CONFIG.STARTERS.forEach(function (s) { dom.omniPanel.appendChild(songRow(s)); });
     dom.omniPanel.appendChild(el('div', 'panel-foot', 'Or paste a YouTube or SoundCloud link'));
     openPanel();
@@ -8154,6 +8764,7 @@ export function startRuntime() {
     if (kf) data.kf = kf;
     let fxc = shapeCode(state.fx);
     if (fxc) data.fx = fxc;
+    if (Object.keys(mix).length) data.mx = cleanMix(mix);
     if (kindOf(state.videoId) === 'sc' && artCache[state.videoId]) data.a = artCache[state.videoId];
     return data;
   }
@@ -8207,6 +8818,9 @@ export function startRuntime() {
       if (L.take) applyStructure(L.take, raw);
       L.kf = kfDecode(raw.kf);
       if (raw.fx) L.fx = parseShape(raw.fx);
+      L.mx = cleanMix(raw.mx);
+      if (Number.isInteger(raw.sel) && raw.sel >= 0 && raw.sel < 36) L.selected = raw.sel;
+      if (Number.isInteger(raw.tempo) && raw.tempo >= 40 && raw.tempo <= 220) L.tempo = raw.tempo;
       return L;
     }
     // v1: 16 pads in 1234/QWER/ASDF/ZXCV order.
@@ -8229,12 +8843,11 @@ export function startRuntime() {
     return null;
   }
 
-  function saveNow() {
-    if (noSave) return;
-    clearTimeout(saveTimer);
-    saveTimer = null;
-    if (!started || !state.videoId || !state.duration) return;
+  function projectData() {
     let data = serialize(true);
+    data.sel = state.selected;
+    data.tempo = metro.bpm;
+    data.p = state.times.slice();
     data.o = state.origTimes.map(function (t) { return round(t, 2); }); // local only, not in share links
     data.ul = userChoseLayout ? 1 : 0; // local only: remember explicit 16/36 toggle
     delete data.nr;
@@ -8251,10 +8864,26 @@ export function startRuntime() {
         if (SWING_STEPS.indexOf(state.take.drums.sw) > 0) data.dr.sw = state.take.drums.sw;
       }
     }
-    try { localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(data)); } catch (err) { /* blocked */ }
+    return data;
+  }
+  function saveNow() {
+    remember();
+    if (noSave || restoringSounds) return;
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    if (!started || !state.videoId || !state.duration) return;
+    const data = projectData();
+    try {
+      const raw = localStorage.getItem(CONFIG.STORAGE_KEY);
+      let old;
+      try { old = JSON.parse(raw); } catch { /* Replace an unreadable save. */ }
+      if (old?.id && old.p && old.id !== data.id) storeVersion(old);
+      localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(data));
+    } catch (err) { /* blocked */ }
   }
 
   function saveSoon() {
+    queueMicrotask(remember);
     clearTimeout(saveTimer);
     saveTimer = setTimeout(saveNow, 300);
   }
@@ -8472,7 +9101,7 @@ export function startRuntime() {
       'takeLayer', 'takeLayerLabel', 'takeUndo',
       'srcTabs', 'addSheet', 'addSheetSub', 'addSheetNote', 'addSheetClose',
       'layersPanel', 'lyList', 'lyRoll', 'lyHint', 'lyDelete',
-      'makeLoop', 'firstSteps', 'drawNote', 'editLabel', 'splitDialog', 'viewNotes', 'arrange', 'stems', 'trackTools', 'emptyTrack',
+      'makeLoop', 'firstSteps', 'drawNote', 'editLabel', 'splitDialog', 'viewNotes', 'arrange', 'stems', 'trackTools', 'emptyTrack', 'tracksToggle', 'tracksToggleLabel',
       'shareMenu', 'shareLinkItem', 'shareVideoItem', 'shareMidiItem', 'shareKitItem', 'shareKeyItem', 'shareKeySub', 'shareFolderItem', 'shareFolderSub',
       'story', 'storyCanvas', 'storyHelp', 'storyRec', 'storyRecLabel', 'storyDone', 'storySave', 'storyShare', 'storyClose',
       'dailyBtn', 'dailyNum', 'dailyDot'
@@ -8617,6 +9246,7 @@ export function startRuntime() {
     if (!headEls.length) {
       for (let v = 0; v < CONFIG.VOICES; v++) {
         let head = el('span', 'tl-head');
+        head.style.left = '0';
         tlLayer().appendChild(head);
         headEls.push(head);
       }
@@ -8700,6 +9330,7 @@ export function startRuntime() {
       : (moved ? 'Moved · it started at ' + formatTime(state.origTimes[i], 1) : 'Drag it to move · pull its end to set how long it plays');
     dom.resetAll.hidden = !state.duration || !activeList().some(isMoved);
     if (SITE_MODE !== 'landing') syncKnobs(i, own && dur, f);
+    if (workbench.getState().page || extras.length) refreshDesk();
     if (dom.keyRecBtn) { dom.keyRecBtn.hidden = !dur; renderKeyRec(); }
     renderSpan();
   }
@@ -8766,7 +9397,7 @@ export function startRuntime() {
     spanEl.style.width = (len * B.sx / dur * 100) + '%';
     spanEl.style.setProperty('--c', padColor(i));
     spanEl.classList.toggle('is-own', own);
-    spanEl.classList.toggle('is-thin', len * B.sx / dur * tlView.z * dom.tlTrack.clientWidth < 18);
+    spanEl.classList.toggle('is-thin', len * B.sx / dur * tlView.z * trackW() < 18);
     let fl = kfx(i);
     spanEl.classList.toggle('is-trimmed', !!(fl && fl.len));
     let st = f && f.st ? f.st : 0;
@@ -9003,6 +9634,13 @@ export function startRuntime() {
   }
 
   // Playheads: one dot per sounding voice, riding the song timeline.
+  // Moved with a transform (frac of the map's moving layer, in px) rather than
+  // `left`: they move every frame, and `left` would make the page lay out again each time.
+  function placeHead(head, frac, color) {
+    if (head.__c !== color) { head.__c = color; head.style.setProperty('--c', color); }
+    head.style.transform = 'translateX(' + (frac * trackW() * tlView.z).toFixed(2) + 'px)';
+  }
+
   function startHeads() {
     if (!rafId) rafId = requestAnimationFrame(drawHeads);
   }
@@ -9018,8 +9656,7 @@ export function startRuntime() {
       any = true;
       let t = state.times[s.activePad];
       if (s.playing) { try { t = s.player.getCurrentTime() || t; } catch (err) { /* ignore */ } }
-      head.style.setProperty('--c', padColor(s.activePad));
-      head.style.left = clamp(t / state.duration * 100, 0, 100) + '%';
+      placeHead(head, clamp(t / state.duration, 0, 1), padColor(s.activePad));
       head.classList.add('is-on');
     });
     if (any) rafId = requestAnimationFrame(drawHeads);
@@ -9099,11 +9736,12 @@ export function startRuntime() {
         dom.takeLayer.classList.toggle('is-on', layering);
         dom.takeLayer.setAttribute('data-tip', layering ? 'Finish recording this track' : laneAuto ? 'Loop this beat and record a new track' : 'Record on track ' + laneSel);
       }
-      if (dom.takeUndo) dom.takeUndo.hidden = !takeHistory.length && !layering;
+      if (dom.takeUndo) dom.takeUndo.hidden = !layering;
       dom.takeBar.classList.toggle('is-looping', looping);
     }
     dom.shareLabel.textContent = 'Share';
     document.body.classList.toggle('is-recording', status === 'rec');
+    refreshDesk();
     syncTrackPanel();
     syncPlayhead();
   }
@@ -9221,8 +9859,33 @@ export function startRuntime() {
 
   /* Key letters above the map: the selected key's always, the others wherever
      they fit without touching. Labels at the very edge lean inwards. */
+  // The map's width, kept current by the map's ResizeObserver (read on every key press).
+  // -1 = not measured yet. A hidden map caches 0 too; the observer updates it once it shows.
+  let trackWidth = -1;
+  function trackW() {
+    if (trackWidth < 0 || !window.ResizeObserver) trackWidth = exactWidth(dom.tlTrack);
+    return trackWidth;
+  }
+  // The map's inner width to the fraction of a pixel (clientWidth rounds, and zoom multiplies the error).
+  function exactWidth(e) {
+    let s = getComputedStyle(e);
+    return Math.max(0, e.getBoundingClientRect().width - (parseFloat(s.borderLeftWidth) || 0) - (parseFloat(s.borderRightWidth) || 0));
+  }
+  // A block tag's width by its text: measured once per text, not on every key press.
+  const tagWidths = new Map();
+  function tagWidth() {
+    let t = spanEl.firstChild.textContent;
+    let w = tagWidths.get(t);
+    if (w === undefined || !w) {
+      w = spanEl.firstChild.offsetWidth;
+      if (tagWidths.size > 300) tagWidths.clear();
+      if (w) tagWidths.set(t, w);
+    }
+    return w;
+  }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { tagWidths.clear(); });
   function labelMarks() {
-    let w = dom.tlTrack.clientWidth, dur = srcDuration();
+    let w = trackW(), dur = srcDuration();
     if (!w || !dur) return;
     let xOf = function (i) { return (keyTime(i) / dur - tlView.o) * tlView.z * w; };
     let half = mapDocked ? 8 : 7;
@@ -9236,7 +9899,7 @@ export function startRuntime() {
       let x = xOf(sel);
       let lean = x >= -2 && x <= w + 2 ? clamp(x, 13, w - 13) - x : 0;
       markEls[sel].style.setProperty('--lean', lean + 'px');
-      let tagW = spanEl && !spanEl.hidden ? spanEl.firstChild.offsetWidth : 0;
+      let tagW = spanEl && !spanEl.hidden ? tagWidth() : 0;
       let flip = x + lean + 20 + tagW > w;
       if (spanEl) {
         spanEl.classList.toggle('is-flip', flip);
@@ -9310,7 +9973,11 @@ export function startRuntime() {
       e.preventDefault();
       zoomAt(tlView.z * Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0025)), 0.5);
     }, { passive: false });
-    if (window.ResizeObserver) new ResizeObserver(function () { drawTlWave(); labelMarks(); }).observe(dom.tlTrack);
+    if (window.ResizeObserver) new ResizeObserver(function () {
+      trackWidth = exactWidth(dom.tlTrack);
+      drawTlWave();
+      if (spanEl) renderSpan(); else labelMarks();      // the block's thin/wide look depends on the width
+    }).observe(dom.tlTrack);
   }
 
   // The key whose chop (its start to where it stops) is at this time on the map, or -1.
@@ -9363,7 +10030,7 @@ export function startRuntime() {
       let xs = Array.from(tlPtrs.values());
       let onSel = !!(drag && drag.onSpan) && kfOwnKey(state.selected);
       // Whatever the first finger started (moving a key) is taken back.
-      if (drag && drag.t0 !== undefined && drag.pad !== undefined) movePad(drag.pad, drag.t0);
+      if (drag && drag.t0 !== undefined && drag.pad !== undefined) movePad(drag.pad, drag.t0, true);
       dom.tlMap.classList.remove('is-dragging', 'is-trimming', 'is-pitching');
       let rect = dom.tlTrack.getBoundingClientRect();
       if (onSel) {
@@ -9415,10 +10082,11 @@ export function startRuntime() {
     // Inside another key's chop: pick that key up, where you grabbed it.
     let inChop = best === -1 ? chopAt(hit.time) : -1;
     if (inChop !== -1) {
+      let sel0 = state.selected;
       selectPad(inChop);
       let fc = kfx(inChop);
       drag = { pad: inChop, id: event.pointerId, mode: 'block', grab: hit.time - keyTime(inChop), moved: false,
-        x0: event.clientX, y0: event.clientY, st0: fc && fc.st ? fc.st : 0, t0: keyTime(inChop) };
+        x0: event.clientX, y0: event.clientY, st0: fc && fc.st ? fc.st : 0, t0: keyTime(inChop), sel0: sel0 };
       hideHover();
       try { dom.tlTrack.setPointerCapture(event.pointerId); } catch (err) { /* ignore */ }
       dom.tlMap.classList.add('is-dragging');
@@ -9430,8 +10098,9 @@ export function startRuntime() {
       return;
     }
     let pad = best === -1 ? state.selected : best;
+    let sel0 = state.selected;
     selectPad(pad);
-    drag = { pad: pad, id: event.pointerId, moved: best === -1, t0: keyTime(pad) };
+    drag = { pad: pad, id: event.pointerId, moved: best === -1, t0: keyTime(pad), sel0: sel0 };
     if (best === -1) movePad(pad, hit.time);
     try { dom.tlTrack.setPointerCapture(event.pointerId); } catch (err) { /* ignore */ }
     dom.tlMap.classList.add('is-dragging');
@@ -9545,13 +10214,16 @@ export function startRuntime() {
     dom.tlMap.classList.remove('is-dragging', 'is-trimming', 'is-pitching');
     if (d.mode === 'pinch') afterKeyShape(d.pad, null);
     else if (d.mode === 'end' || d.mode === 'pitch') saveSoon();
-    else if (d.pad !== undefined && d.t0 !== undefined && d.moved) movePad(d.pad, d.t0);
+    else if (d.pad !== undefined && d.t0 !== undefined && d.moved) movePad(d.pad, d.t0, true);
+    // A scroll that began on the map leaves the selection where it was, too.
+    if (d.sel0 !== undefined && d.sel0 !== state.selected) selectPad(d.sel0);
   }
 
-  function movePad(index, time) {
+  // exact: put a key back where it was (an undone drag), without snapping it to a nearby hit.
+  function movePad(index, time, exact) {
     let ex = extraOf(index);
     let dur = ex ? ex.buffer.duration : state.duration;
-    time = ex ? auSnapTime(time, ex.analysis) : (activeKind === 'au' ? auSnapTime(time) : time);
+    if (!exact) time = ex ? auSnapTime(time, ex.analysis) : (activeKind === 'au' ? auSnapTime(time) : time);
     let t = round(clamp(time, 0, Math.max(0, dur - 0.2)), ex || activeKind === 'au' ? 3 : 2);
     if (ex) ex.times[index] = t; else state.times[index] = t;
     let pct = dur ? (t / dur * 100) : 0;
@@ -9719,6 +10391,7 @@ export function startRuntime() {
     if (kf) beat.kf = kf;   // Tape / Reverse / Trim on your own sound's keys
     let fxc = shapeCode(state.fx);
     if (fxc) beat.fx = fxc;   // Shape: Colour / Era / Space
+    if (Object.keys(mix).length) beat.mx = cleanMix(mix);
     if (take === state.take) { let st = beatStruct(take); if (st) beat.st = st; }
     if (extras.length) {
       // Which sound each key plays, and the extra sounds (ids, titles, key times).
@@ -9894,6 +10567,7 @@ export function startRuntime() {
       play.setAttribute('aria-label', (isKeys(b) ? 'Load ' : 'Play ') + b.name);
       let img = document.createElement('img');
       img.src = b.art || thumbUrl(b.videoId, true);
+      img.onerror = function () { img.style.visibility = 'hidden'; };   // offline or blocked: the plain tile, not a broken-image mark
       img.alt = '';
       img.loading = 'lazy';
       img.referrerPolicy = 'no-referrer';
@@ -10007,6 +10681,7 @@ export function startRuntime() {
       times: b.times.map(function (t) { t = Number(t); return isFinite(t) && t >= 0 ? t : 0; }),
       take: decodeTake(b.take),
       kf: kfDecode(b.kf),
+      mx: cleanMix(b.mx),
       fx: b.fx ? parseShape(b.fx) : null
     };
     if (L.take && b.st) applyBeatStruct(L.take, b.st);
@@ -10045,6 +10720,7 @@ export function startRuntime() {
     if (b.art) data.a = b.art;
     if (b.kf) data.kf = b.kf;
     if (b.fx) data.fx = b.fx;
+    if (b.mx) data.mx = cleanMix(b.mx);
     if (b.st) Object.assign(data, b.st);
     shareData(data, !isKeys(b), songOnly(b.title) || cleanTitle(b.title) || 'a song');
   }
@@ -10109,6 +10785,7 @@ export function startRuntime() {
       kfReset();
       if (L.kf) state.keyFx = L.kf.slice();
       setShape(L.fx || { c: 0, e: '', s: 0 }, true);
+      restoreMix(L.mx);
       if (L.padSrc) restoreExtras(L.extras, L.padSrc);
       renderBoard();
       renderTimeline();
@@ -10427,7 +11104,7 @@ export function startRuntime() {
     return {
       id: b.id, name: b.name, videoId: b.videoId, title: b.title, layout: b.layout, length: b.length,
       times: b.times, take: b.take, ms: b.ms, hits: b.hits, at: b.at, art: b.art || '', kind: isKeys(b) ? 'keys' : 'beat',
-      st: b.st || undefined, kf: b.kf || undefined, fx: b.fx || undefined
+      st: b.st || undefined, kf: b.kf || undefined, fx: b.fx || undefined, mx: b.mx || undefined
     };
   }
 
@@ -10560,7 +11237,7 @@ export function startRuntime() {
       mode === 'loading' ? 'Loading the samppl…' : mode === 'playing' ? 'Stop' : mode === 'ready' ? 'Play again' : 'Play the samppl';
     if (mode === 'ready' || mode === 'playing') {
       document.getElementById('demoHint').textContent = demoFallback
-        ? 'The song is unavailable. Play these lo-fi keys with your keyboard or tap the pads.'
+        ? 'Play these lo-fi keys with your keyboard or tap the pads.'
         : 'Now you: hold any key on your keyboard to play the song.';
     }
   }
@@ -11204,6 +11881,8 @@ export function startRuntime() {
       if (playing) startLoop(false, { song });
     }
     metro.bpm = n;
+    updateMixer();
+    saveSoon();
     renderMetro();
     saveMetroPrefs();
     if (lk.conn) lk.conn.setBpm(n);
@@ -11393,7 +12072,7 @@ export function startRuntime() {
       groove.loading = loadMod('groove').then(function (mod) {
         let ctx = audioCtx();
         if (!ctx || !au.out) throw new Error('no audio');
-        groove.eng = mod.createDrums(ctx, au.out);
+        groove.eng = mod.createDrums(ctx, mixer.channel('drums'));
         groove.eng.setVolume(groove.vol);
         groove.swingOf = function (id) {
           let p = (groove.eng.patterns || []).find(function (x) { return x.id === id; });
@@ -11560,27 +12239,30 @@ export function startRuntime() {
   let starterHintOn = false;
   let starterAutoDone = false;
 
-  async function loadStarter() {
+  async function loadStarter(crateId) {
     // A sound opened while the kit renders takes priority.
-    let tok = au.loadTok;
+    let targetId = isCrateId(crateId) ? crateId : STARTER_ID;
+    state.videoId = targetId;
+    state.duration = 0;
+    let tok = ++au.loadTok;
     let ctx = audioCtx();
     if (!ctx) { toast("This browser can't play audio", 'error'); enterEmptyStart(); return; }
     setKeysCharging(true);
-    let L = pendingLayout && pendingLayout.videoId === STARTER_ID ? pendingLayout : null;
+    let L = pendingLayout && pendingLayout.videoId === targetId ? pendingLayout : null;
     // A song or another sound picked while the kit renders wins.
-    function stale() { return tok !== au.loadTok || state.videoId !== STARTER_ID; }
+    function stale() { return tok !== au.loadTok || state.videoId !== targetId; }
     let kit = null;
     let analysis = null;
     try {
       let mods = await Promise.all([loadMod('groove'), loadMod('starter')]);
-      kit = await mods[1].renderStarter(mods[0]);
+      kit = await mods[1].renderStarter(mods[0], 0, targetId);
       if (stale()) return;
       analysis = await auAnalyze(kit.buffer);
     } catch (err) {
       if (stale()) return;
       setKeysCharging(false);
       finishLoader(true);
-      toast("Couldn't build the starter kit — pick a sound instead", 'warn');
+      toast("Couldn't build the crate — pick a sound instead", 'warn');
       enterEmptyStart();
       return;
     }
@@ -11589,7 +12271,7 @@ export function startRuntime() {
     if (kit.names && kit.roles) starterInfo = { times: kit.times.slice(), names: kit.names, roles: kit.roles };
     // The first session opens on a playable example. Never replace a restored
     // layout or a shared beat, and don't start playback or save to the library.
-    if (demoFallback || (!L && !bootFromShare && !explicitOpen && !resumeSong)) {
+    if (targetId === STARTER_ID && (demoFallback || (!L && !bootFromShare && !explicitOpen && !resumeSong))) {
       let beat = 60000 / kit.bpm;
       let events = [[10, 0, 1.8], [11, 2, 1.5], [12, 4, 1.75], [13, 6, 1.75],
         [20, 0, 0.9, 2], [20, 1.5, 0.4, 2], [21, 2, 0.85, 2], [21, 3.25, 0.5, 2],
@@ -11597,10 +12279,11 @@ export function startRuntime() {
         .map(function ([i, t, d, l]) { return { i, t: Math.round(t * beat), d: Math.round(d * beat), l: l || 1 }; });
       let ms = Math.round(beat * 8);
       L = { times: kit.times, take: { events, ms, loop: !demoFallback, loopMs: ms, layers: 2,
-        drums: { p: 'lofi', bpm: kit.bpm, ph: 0 } } };
+        drums: { p: kit.groove || 'lofi', bpm: kit.bpm, ph: 0 } } };
       state.selected = 10;
     }
-    auLoadBuffer(kit.buffer, analysis, { id: STARTER_ID, title: kit.title, origin: 'starter', kit: true, layout: L || { times: kit.times } });
+    if (kit.groove) { groove.pattern = kit.groove; renderDrums(); }
+    auLoadBuffer(kit.buffer, analysis, { id: targetId, title: kit.title, origin: 'starter', kit: true, layout: L || { times: kit.times } });
     ensureDrums().catch(function () { /* drums are optional */ });
     setTimeout(showStarterHint, 900);
   }
@@ -11766,7 +12449,7 @@ export function startRuntime() {
     if (SITE_MODE === 'landing' || bootFromShare || explicitOpen) return;
     let id = state.videoId;
     if (id && isLocalAu(id) && id !== AU_SHARED_ID) return;
-    if (id === STARTER_ID) return;
+    if (isCrateId(id)) return;
     if (id && kindOf(id) !== 'au' && pendingLayout && pendingLayout.videoId === id) resumeSong = { id: id, title: state.title, layout: pendingLayout };
     // Open on the starter kit: the keys make music straight away, and a last
     // song is one tap away ("Continue" in the slim bar).

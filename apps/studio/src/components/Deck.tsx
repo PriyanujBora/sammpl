@@ -1,4 +1,5 @@
 import { PadBoard } from './PadBoard'
+import { Workbench } from './Workbench'
 
 export function Deck() {
   return <>
@@ -24,6 +25,7 @@ export function Deck() {
           </div>
         </div>
 
+        <Workbench />
         <div className="pad-tools"><span className="tl-actions">
           <button type="button" className="tl-reset" id="resetAll" hidden data-tip="Put every key back where it started">
             <svg className="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14l-4 -4l4 -4"/><path d="M5 10h11a4 4 0 1 1 0 8h-1"/></svg>

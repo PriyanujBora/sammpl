@@ -1,4 +1,4 @@
-// Song tools for samppl's lanes (lazy-loaded by app.js): Make it a song, the
+// Song tools for samppl's lanes (lazy-loaded by the studio runtime): Make it a song, the
 // offline render behind Print and Trackouts, and the WAV and ZIP writers.
 // Only sounds that live in the page are ever rendered: your recordings,
 // uploads, the starter kit and the synthesised drums. Songs from YouTube and
@@ -41,7 +41,7 @@ export function planSong(secs, loopBars) {
      len        seconds to render
      sr         sample rate
      hits       [{ i, l, at, d }]  key, lane, start s, length s (sorted by at)
-     spec       { [i]: { playBuf, playOff, rate, trim, cap, ring } }  per key, as app.js plays it
+     spec       { [i]: { playBuf, playOff, rate, trim, cap, ring } }  per key, as the studio runtime plays it
      drums      [{ at, step, pid }] 1/16 steps of the drum loop
      groove     the groove module (createDrums) or null
      drumVol, sixteenth, swing (share of a step, or undefined for the groove's own)
@@ -79,6 +79,8 @@ export async function renderTimeline(o) {
     keysBus.connect(out);
   }
 
+  const mixer = o.createMixer?.(ctx, keysBus, out, false);
+  mixer?.update(o.mix || {}, o.bpm);
   // Nodes are made just ahead of when they play, a second at a time: a song's
   // worth made up front would all be processed for the whole render.
   const jobs = [];
@@ -94,11 +96,12 @@ export async function renderTimeline(o) {
       let end = h.at + h.d;
       if (s.cap) end = Math.min(end, h.at + s.cap / s.rate);
       if (s.trim) end = Math.min(end, h.at + s.trim / s.rate);
-      const nx = nextSame.get(h.i);
+      const voice = (h.l || 1) + ':' + h.i;
+      const nx = nextSame.get(voice);
       let quick = false;
       if (nx !== undefined && !s.ring && nx < end) { end = nx; quick = true; }
       ends[k] = { end, quick };
-      nextSame.set(h.i, h.at);
+      nextSame.set(voice, h.at);
     }
     hits.forEach((h, k) => {
       if (h.at >= o.len) return;
@@ -111,13 +114,13 @@ export async function renderTimeline(o) {
       if (s.rate !== 1) src.playbackRate.value = s.rate;
       const g = ctx.createGain();
       g.gain.setValueAtTime(0, h.at);
-      g.gain.linearRampToValueAtTime(1, h.at + 0.0025);
+      g.gain.linearRampToValueAtTime(h.velocity ?? 1, h.at + 0.0025);
       const { end, quick } = ends[k];
       const fade = quick ? 0.006 : 0.014;
       const stopAt = Math.max(h.at + 0.003, end);
       g.gain.setTargetAtTime(0, stopAt, fade / 3);
       src.connect(g);
-      g.connect(keysBus);
+      g.connect(mixer ? mixer.channel(String(h.l || 1)) : keysBus);
       src.start(h.at, s.playOff);
       src.stop(stopAt + fade * 2.5);
       src.onended = () => { src.disconnect(); g.disconnect(); };
@@ -126,7 +129,7 @@ export async function renderTimeline(o) {
 
   const lane = typeof o.only === 'number';
   if (!lane && o.groove && o.drums && o.drums.length) {
-    const eng = o.groove.createDrums(ctx, out);
+    const eng = o.groove.createDrums(ctx, mixer ? mixer.channel('drums') : out);
     eng.setVolume(o.drumVol == null ? 0.8 : o.drumVol);
     o.drums.forEach((d) => {
       if (d.at < o.len) jobs.push({ at: d.at, run: () => eng.schedule(d.pid, d.step, d.at, o.sixteenth, o.swing) });

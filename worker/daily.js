@@ -1,10 +1,20 @@
-// The owner curates the daily sound here: one entry per UTC day. Days with no entry
-// fall back to the built-in starter kit (always available, nothing to load).
+// Daily Samppl rotation: custom entries in SCHEDULE take priority; every other
+// UTC day rotates through the six cleared built-in studio crates (full FX,
+// pitch, stretch, WAV export and 9:16 audio video all work out of the box).
 export const DAILY_EPOCH = '2026-12-01';   // Daily Samppl #1
 export const SCHEDULE = [
-  // { day: '2026-12-02', id: 'dQw4w9WgXcQ', title: 'Artist - Song', bpm: 92 },
+  // { day: '2026-12-20', id: 'au:...', title: 'Artist - Sample', bpm: 92 },
 ];
-export const FALLBACK = { id: 'au:5a3e7e000001', title: 'Starter kit · lo-fi keys', bpm: 84 };
+
+export const CRATE_ROTATION = [
+  { id: 'au:5a3e7e000001', title: 'Lo-fi Rhodes', bpm: 84 },
+  { id: 'au:5a3e7e000002', title: 'Soul Chop', bpm: 90 },
+  { id: 'au:5a3e7e000003', title: 'Midnight House', bpm: 124 },
+  { id: 'au:5a3e7e000004', title: 'Dark Trap', bpm: 140 },
+  { id: 'au:5a3e7e000005', title: 'Dusty Jazz', bpm: 88 },
+  { id: 'au:5a3e7e000006', title: 'Vocal Haze', bpm: 76 }
+];
+export const FALLBACK = CRATE_ROTATION[0];
 
 const DAY = 24 * 3600 * 1000;
 
@@ -22,14 +32,18 @@ export function dailyNumber(day) {
 // The sound for a day. Entries may give a 16-key layout (n) and 36 key times (p).
 export function trackFor(day) {
   const e = SCHEDULE.find(x => x.day === day);
-  if (!e) return { id: FALLBACK.id, title: FALLBACK.title, bpm: FALLBACK.bpm, n: 36, p: null };
-  return {
-    id: e.id,
-    title: e.title,
-    bpm: e.bpm,
-    n: e.n === 16 ? 16 : 36,
-    p: Array.isArray(e.p) && e.p.length === 36 ? e.p.map(Number) : null
-  };
+  if (e) {
+    return {
+      id: e.id,
+      title: e.title,
+      bpm: e.bpm,
+      n: e.n === 16 ? 16 : 36,
+      p: Array.isArray(e.p) && e.p.length === 36 ? e.p.map(Number) : null
+    };
+  }
+  const num = dailyNumber(day);
+  const crate = CRATE_ROTATION[(num - 1) % CRATE_ROTATION.length] || FALLBACK;
+  return { id: crate.id, title: crate.title, bpm: crate.bpm, n: 36, p: null };
 }
 
 // Weekly theme: one creative rule a week (weeks start Monday, UTC), the same
@@ -38,11 +52,11 @@ const THEMES = [
   { t: 'Eight keys only', r: 'Make the whole samppl with eight keys or fewer.' },
   { t: 'No drums', r: 'Leave the drums off. The chops carry the groove.' },
   { t: 'Backwards', r: 'Flip at least one key to play backwards.' },
-  { t: 'Slow it down', r: 'Under 80 BPM. Tape some keys down.' },
+  { t: 'Slow it down', r: 'Under 80 BPM. Pitch some keys down.' },
   { t: 'One-take', r: 'Record it in one go. No layers, no edits.' },
   { t: 'Two sections', r: 'Keep a verse and a hook, and make it a song.' },
   { t: 'Your voice', r: 'Record your own voice into at least one key.' },
-  { t: 'Era hop', r: 'Pick a Shape era you have never used.' }
+  { t: 'Era hop', r: 'Pick an FX era (SP-1200, MPC60, SK-1, Vinyl) you have never used.' }
 ];
 export function themeFor(day) {
   const t = Date.parse(day + 'T00:00:00Z');

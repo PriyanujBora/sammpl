@@ -7,6 +7,7 @@ import { startRuntime } from './runtime'
 import '@samppl/ui/src/base.css'
 import './controls.css'
 import './studio.css'
+import './components/workbench.css'
 
 // The website requests this entry only when someone plays the recorded demo.
 // Keep the player's mount points in the layout underneath the fixed landing page.

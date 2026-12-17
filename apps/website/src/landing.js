@@ -29,6 +29,15 @@ import './preview.js'
   function accentRgb() { return cssRgb('--l-accent', [255, 201, 168]); }
   var prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  // Song art comes from YouTube and SoundCloud. Offline or blocked, show the plain tile
+  // rather than a broken-image mark; a card whose art changes shows again once it loads.
+  gate.addEventListener('error', function (e) {
+    if (e.target && e.target.tagName === 'IMG') e.target.style.visibility = 'hidden';
+  }, true);
+  gate.addEventListener('load', function (e) {
+    if (e.target && e.target.tagName === 'IMG' && e.target.style.visibility === 'hidden') e.target.style.visibility = '';
+  }, true);
+
   /* ------------------------------------------------------------------------
      Lightweight Web Audio Micro-Synth (zero external files, warm lo-fi chops)
      Only created on explicit user pointer gestures.
@@ -319,7 +328,7 @@ import './preview.js'
     // Gentle idle animation until user tries it
     if (!prefersReduced) {
       setInterval(function () {
-        if (userTouchedHold || gate.hidden || gate.classList.contains('is-out')) return;
+        if (userTouchedHold || document.hidden || gate.hidden || gate.classList.contains('is-out')) return;
         startHold(false);
         setTimeout(function () { if (!userTouchedHold) stopHold(); }, 1100);
       }, 3200);
@@ -375,7 +384,7 @@ import './preview.js'
     if (!prefersReduced) {
       var seqCursor = 0;
       setInterval(function () {
-        if (gate.hidden || gate.classList.contains('is-out')) return;
+        if (document.hidden || gate.hidden || gate.classList.contains('is-out')) return;
         steps.forEach(function (s, i) { s.classList.toggle('is-now', i === seqCursor); });
         seqCursor = (seqCursor + 1) % steps.length;
       }, 210);

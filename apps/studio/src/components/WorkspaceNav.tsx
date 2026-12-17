@@ -6,7 +6,7 @@ export function WorkspaceNav() {
   return <nav className="studio-views" aria-label="Workspace">
     {(['sound', 'edit', 'tracks'] as const).map(tab =>
       <button key={tab} type="button" data-view={tab} aria-pressed={tab === view} onClick={() => select(tab)}>
-        {tab === 'edit' ? <>Edit key <b id="editLabel" /></> : tab === 'sound' ? 'Sound' : 'Tracks'}
+        {tab === 'edit' ? <>Edit <b id="editLabel" /></> : tab === 'sound' ? 'Play' : 'Tracks'}
       </button>
     )}
   </nav>

@@ -17,6 +17,18 @@ samppl is a browser sampler. Start with the built-in lo-fi kit, import an audio 
 
 The optional YouTube and SoundCloud sources use their official players. They store references and timings. File and microphone recordings use Web Audio and can be split, processed, or shared as audio.
 
+### Make your first loop
+
+1. Record a few seconds with **Mic** or import a file. **Chop** divides the sound into pads. **Split** separates the hits from sustained tones.
+2. In **Chop**, pick Even, Drums, Melody or Voice. Tap a colour to audition it, drag its edges and use **Focus slice** for detail. For long recordings, tap outside the coloured area to move the group. Apply the cuts with **Set pads**.
+3. To turn one sound into a keyboard, open **Play as instrument**, choose a pad and a scale, and map the pads. Check the estimated note by ear. A steady single note gives better results than a chord. Fit to bars uses the current tempo and the selected pad's stretch limits.
+4. Press **Record**, play the pads and stop. **Make loop** sets up repeating playback. Use **+ Track** to play another part. **Arrange** lets you save different combinations of tracks and patterns as sections, then reorder them into a song.
+5. Try dragging the dot in **FX** during playback. Use **Mixer** for track levels, pan, echo, tone and solo. Solo is temporary. Mutes and mix settings are saved. **Export** renders a WAV of one pad, a beat range, a loop or a song. Kit, stem and MIDI downloads are available when supported.
+
+The arrows above the pads undo and redo up to 40 edits in the current sound. Ctrl or Cmd with Z undoes an edit. Add Shift to redo. Use the clock button to save and restore up to 12 versions on the current device. Versions rely on the sounds in browser storage, so export anything you need to keep outside that browser.
+
+The expand button switches to performance mode. On mobile, hold a pad outside performance mode to open its editor. Haptics and browser fullscreen depend on device support.
+
 **History:** the project started as **YT-KEYS** (YouTube only, at `ytkeys.priybora01.workers.dev`). It was renamed **samppl** when the domain `samppl.space` was bought, and SoundCloud support was added. Some internal names (`ytkeys` database, `ytkeys_*` storage keys, `ytk_session` cookie) keep the old name on purpose, so existing data and sign-ins keep working.
 
 ---
