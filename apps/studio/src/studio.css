@@ -73,10 +73,10 @@ body.studio[data-layout] .stage {
 .studio .source-head, .key-heading, .transport, .clock-tools, .track-tools, .pad-tools, .key-heading button, .split-open {
   display: flex; gap: 8px; align-items: center;
 }
-.studio .source-head { min-width: 0; }
-.studio .np { flex: 1; }
+.studio .source-head { min-width: 0; min-height: 36px; }
+.studio .np { flex: 1; min-width: 0; }
 .studio .np-title { font: 650 18px/1.26 var(--font-display); white-space: nowrap; text-overflow: ellipsis; overflow: hidden; display: block; }
-.studio .np-sub { font-size: 11.5px; margin: 2px 0 0; line-height: 1.2; }
+.studio .np-sub { font-size: 11.5px; margin: 2px 0 0; line-height: 1.2; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .studio .src-tabs { margin: 0; gap: 6px; padding: 0; flex-wrap: wrap; overflow: visible; justify-content: flex-end; }
 .studio .src-tabs:not(.multiple) [data-src="0"], .studio .source-head:has(.multiple) .np { display: none; }
 .studio .src-tabs.multiple { flex: 1; justify-content: flex-start; }
